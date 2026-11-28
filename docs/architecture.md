@@ -1,6 +1,6 @@
 # AlertCalendar Architecture
 
-AlertCalendar is currently one SwiftPM executable target. Until the package is split into smaller targets, the codebase uses folder boundaries and import rules as the working architecture.
+The SwiftPM executable owns the macOS integrations and presentation. Its Foundation-only dependency, AlertCalendarDomain, implements alert eligibility and menu rotation with explicit clock and occurrence inputs. CalendarSettings carries the same calendar choices through defaults, the Settings draft and the running monitor.
 
 ## Layers
 
@@ -78,7 +78,9 @@ Do the split only after current import rules are clean enough that the move is m
 
 ## Calendar mutation boundaries
 
-`CalendarMutationCoordinator` stages and commits a synchronous batch without yielding the main actor. A failed save, removal, or commit resets the store before the monitor publishes ownership changes. Managed football records remain available during temporary read or write failures. `CalendarAlertFullSyncCoordinator` persists completed date windows per rules fingerprint, retries only pending windows with bounded backoff, and writes the final completion marker only after all windows succeed.
+`CalendarMutationCoordinator` stages and commits a synchronous batch without yielding the main actor. A failed save, removal, or commit resets the store before the monitor publishes ownership changes. Managed football records remain available during temporary read or write failures. `CalendarAlertFullSyncCoordinator` persists completed date windows per calendar and rule fingerprint, retries only pending windows with bounded backoff, and writes the final completion marker only after all windows succeed.
+
+Local calendar refresh and network feeds use independent coalescing queues. A slow provider can update its data later while EventKit and Focus changes continue to update the menu. Skipped occurrences survive filtered snapshots and relaunch. A completed reminder query can retire a skip only within its own calendar and date range.
 
 ## Persistence and optional enrichment
 

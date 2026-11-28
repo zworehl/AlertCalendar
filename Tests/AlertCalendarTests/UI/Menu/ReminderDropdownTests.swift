@@ -3,7 +3,36 @@ import XCTest
 @testable import AlertCalendar
 
 final class ReminderDropdownTests: XCTestCase {
-    func testDateOnlyRemindersStayInTheDropdownWindowWithoutBecomingTimedItems() {
+    @MainActor
+    func testMenuBarRotatesFromATimedReminderToADateOnlyReminder() async throws {
+        let suite = "ReminderDropdownTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let monitor = CalendarMonitor(defaults: defaults, startServices: false)
+        var settings = AppSettings.defaults
+        settings.calendars.includeAllDayEvents = false
+        let dueDay = Calendar.current.startOfDay(for: Date(timeIntervalSince1970: 1_800_000_000))
+        let now = dueDay.addingTimeInterval(12 * 60 * 60)
+        let timed = makeReminder(id: "timed", title: "Call Alex", dueDate: dueDay.addingTimeInterval(-60))
+        let dateOnly = makeReminder(id: "date-only", title: "Buy groceries", dueDate: dueDay, hasExplicitTime: false)
+        monitor.upcomingItems = [timed, dateOnly]
+
+        XCTAssertEqual(monitor.displayedItemsForMenuBar(now: now, settings: settings).map(\.id), [timed.id])
+
+        let nextSlot = now.addingTimeInterval(TimeInterval(settings.concurrentEventRotationSeconds))
+        let selected = try XCTUnwrap(monitor.displayedItemsForMenuBar(now: nextSlot, settings: settings).first)
+        XCTAssertEqual(selected.id, dateOnly.id)
+        XCTAssertEqual(monitor.menuSegment(
+            for: selected,
+            now: nextSlot,
+            simplified: true,
+            activeEventDisplayMode: settings.activeEventDisplayMode,
+            useEventTitleEllipsis: false,
+            eventTitleMaxCharacters: settings.eventTitleMaxCharacters
+        ), "Buy groceries \(L10n.text("today"))")
+    }
+
+    func testDateOnlyRemindersAppearInDropdownAndMenuBarRotation() {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(secondsFromGMT: 0)!
         let now = calendar.date(from: DateComponents(year: 2026, month: 4, day: 23, hour: 10))!
@@ -29,10 +58,23 @@ final class ReminderDropdownTests: XCTestCase {
                 futureWindowEnd: futureWindowEnd
             )
         )
-        XCTAssertFalse(CalendarMonitor.shouldIncludeTimedItemInMenuBarRotation(
+        XCTAssertTrue(CalendarMonitor.shouldIncludeUpcomingItemInMenuBarRotation(
             reminder,
             now: now,
             futureWindowSeconds: 60 * 60
+        ))
+    }
+
+    func testFutureDateOnlyReminderEntersRotationWithinTheConfiguredWindow() {
+        let dueDate = Date(timeIntervalSince1970: 1_800_000_000)
+        let reminder = makeReminder(title: "Buy groceries", dueDate: dueDate, hasExplicitTime: false)
+        let window: TimeInterval = 60 * 60
+
+        XCTAssertFalse(CalendarMonitor.shouldIncludeUpcomingItemInMenuBarRotation(
+            reminder, now: dueDate.addingTimeInterval(-window - 1), futureWindowSeconds: window
+        ))
+        XCTAssertTrue(CalendarMonitor.shouldIncludeUpcomingItemInMenuBarRotation(
+            reminder, now: dueDate.addingTimeInterval(-window), futureWindowSeconds: window
         ))
     }
 

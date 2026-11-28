@@ -135,7 +135,7 @@ final class SettingsDraftReducerTests: XCTestCase {
 
     func testAppliedSettingsKeepsAlertRulesOnlyForKnownCalendars() {
         var draft = SettingsDraft(settings: .defaults)
-        draft.calendarAlertRules = [
+        draft.calendars.calendarAlertRules = [
             CalendarAlertRule(calendarID: "cal-a", overwriteExistingAlerts: true),
             CalendarAlertRule(calendarID: "missing"),
         ]
@@ -145,8 +145,8 @@ final class SettingsDraftReducerTests: XCTestCase {
             availableEventCalendarIDs: ["cal-a"]
         )
 
-        XCTAssertEqual(settings.calendarAlertRules.map(\.calendarID), ["cal-a"])
-        XCTAssertTrue(settings.calendarAlertRules.first?.overwriteExistingAlerts == true)
+        XCTAssertEqual(settings.calendars.calendarAlertRules.map(\.calendarID), ["cal-a"])
+        XCTAssertTrue(settings.calendars.calendarAlertRules.first?.overwriteExistingAlerts == true)
     }
 
     func testAppliedSettingsIncludesFootballAndGameSaleDraftChanges() {

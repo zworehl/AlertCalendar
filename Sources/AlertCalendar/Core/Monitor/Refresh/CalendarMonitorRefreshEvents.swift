@@ -3,14 +3,26 @@ import CoreLocation
 import EventKit
 import Foundation
 
+enum ReminderFetchFailure {
+    case timedOut
+    case unavailable
+
+    var message: String {
+        switch self {
+        case .timedOut: L10n.text("Reminders did not respond in time. Keeping the last available reminders.")
+        case .unavailable: L10n.text("Reminders are temporarily unavailable. Keeping the last available reminders.")
+        }
+    }
+}
+
 struct CalendarMonitorReminderFetchResult {
     let reminders: [EKReminder]
-    let timedOut: Bool
+    let failure: ReminderFetchFailure?
 }
 
 struct CalendarMonitorReminderLoadResult {
     let items: [UpcomingItem]
-    let timedOut: Bool
+    let failure: ReminderFetchFailure?
 }
 
 extension CalendarMonitor {
@@ -43,6 +55,7 @@ extension CalendarMonitor {
         now: Date,
         calendars: [EKCalendar]
     ) -> (timedItems: [UpcomingItem], allDayItems: [UpcomingItem]) {
+        guard !calendars.isEmpty else { return ([], []) }
         let predicate = eventStore.predicateForEvents(withStart: start, end: end, calendars: calendars)
         var timedItems: [UpcomingItem] = []
         var allDayItems: [UpcomingItem] = []
@@ -233,6 +246,7 @@ extension CalendarMonitor {
     }
 
     func loadReminders(from start: Date?, to end: Date, calendars: [EKCalendar]) async -> CalendarMonitorReminderLoadResult {
+        guard !calendars.isEmpty else { return .init(items: [], failure: nil) }
         let predicate = eventStore.predicateForIncompleteReminders(
             withDueDateStarting: start,
             ending: end,
@@ -298,7 +312,7 @@ extension CalendarMonitor {
                 footballMenuBarDisplay: nil
             )
         }
-        return CalendarMonitorReminderLoadResult(items: items, timedOut: result.timedOut)
+        return CalendarMonitorReminderLoadResult(items: items, failure: result.failure)
     }
 
     func fetchReminders(
@@ -308,28 +322,28 @@ extension CalendarMonitor {
         await withCheckedContinuation { continuation in
             var didResume = false
 
-            func resumeOnce(with reminders: [EKReminder], timedOut: Bool = false) {
+            func resumeOnce(with reminders: [EKReminder], failure: ReminderFetchFailure? = nil) {
                 guard !didResume else { return }
                 didResume = true
-                if timedOut {
+                if failure == .timedOut {
                     CalendarMonitorLog.refresh.error("Timed out fetching reminders from EventKit")
                 }
                 continuation.resume(
                     returning: CalendarMonitorReminderFetchResult(
                         reminders: reminders,
-                        timedOut: timedOut
+                        failure: failure
                     )
                 )
             }
 
             eventStore.fetchReminders(matching: predicate) { reminders in
                 DispatchQueue.main.async {
-                    resumeOnce(with: reminders ?? [])
+                    resumeOnce(with: reminders ?? [], failure: reminders == nil ? .unavailable : nil)
                 }
             }
 
             DispatchQueue.main.asyncAfter(deadline: .now() + timeout) {
-                resumeOnce(with: [], timedOut: true)
+                resumeOnce(with: [], failure: .timedOut)
             }
         }
     }
@@ -362,9 +376,10 @@ extension CalendarMonitor {
             reminderRefreshTask = nil
             reminderRefreshToken = nil
             reminderRefreshFingerprint = nil
-            dataRefreshHealthState.reminderError = result.timedOut ? "Reminders did not respond in time. Keeping the last available reminders." : nil
-            guard !result.timedOut else { return }
+            dataRefreshHealthState.reminderError = result.failure?.message
+            guard result.failure == nil else { return }
 
+            omissions.confirmReminderFetch(result.items, calendarIDs: Set(calendarIDs), through: endDate, defaults: defaults)
             let sortedItems = result.items.sorted { UpcomingItem.sortPrecedes($0, $1) }
             guard sortedItems != lastSuccessfulReminderItems else { return }
             lastSuccessfulReminderItems = sortedItems

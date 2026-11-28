@@ -209,6 +209,6 @@ final class AppSettingsStoreMigrationTests: XCTestCase {
         let store = AppSettingsStore(defaults: defaults)
         store.registerDefaults()
         for key in retiredKeys { XCTAssertNil(defaults.object(forKey: key)) }
-        XCTAssertEqual(store.load().selectedEventCalendarIDs, ["work", "personal"])
+        XCTAssertEqual(store.load().calendars.selectedEventCalendarIDs, ["work", "personal"])
     }
 }

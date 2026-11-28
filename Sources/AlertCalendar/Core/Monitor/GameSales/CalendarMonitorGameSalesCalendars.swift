@@ -33,22 +33,15 @@ extension CalendarMonitor {
 
     func resolvedGameSaleTargetCalendar() -> EKCalendar? {
         let writableCalendars = gameSaleTargetCalendars()
-        guard !writableCalendars.isEmpty else {
-            defaults.removeObject(forKey: DefaultsKeys.gameSaleTargetCalendarID)
-            return nil
-        }
-
-        if let storedID = defaults.string(forKey: DefaultsKeys.gameSaleTargetCalendarID),
-           let stored = writableCalendars.first(where: { $0.calendarIdentifier == storedID }) {
-            ensureGameSaleTargetCalendarIsSelected(stored.calendarIdentifier)
-            return stored
+        guard !writableCalendars.isEmpty else { return nil }
+        if let storedID = defaults.string(forKey: DefaultsKeys.gameSaleTargetCalendarID), !storedID.isEmpty {
+            return writableCalendars.first { $0.calendarIdentifier == storedID }
         }
 
         if let namedGameSales = writableCalendars.first(where: {
             Self.isDedicatedGameSalesCalendarTitle($0.title)
         }) {
             defaults.set(namedGameSales.calendarIdentifier, forKey: DefaultsKeys.gameSaleTargetCalendarID)
-            ensureGameSaleTargetCalendarIsSelected(namedGameSales.calendarIdentifier)
             return namedGameSales
         }
 

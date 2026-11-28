@@ -56,8 +56,8 @@ extension CalendarMonitor {
 
         // Remove hidden items immediately, before an asynchronous calendar refresh.
         let settings = snapshotSettings()
-        let eventIDs = focusVisibleCalendarIDs(for: .event, baseIDs: settings.selectedEventCalendarIDs)
-        let reminderIDs = focusVisibleCalendarIDs(for: .reminder, baseIDs: settings.selectedReminderCalendarIDs)
+        let eventIDs = focusVisibleCalendarIDs(for: .event, baseIDs: settings.calendars.selectedEventCalendarIDs)
+        let reminderIDs = focusVisibleCalendarIDs(for: .reminder, baseIDs: settings.calendars.selectedReminderCalendarIDs)
         func isVisible(_ item: UpcomingItem) -> Bool {
             guard let calendarID = item.calendarID else { return true }
             return (item.kind == .reminder ? reminderIDs : eventIDs).contains(calendarID)
@@ -65,7 +65,6 @@ extension CalendarMonitor {
         upcomingItems = upcomingItems.filter(isVisible)
         allDayEventItems = allDayEventItems.filter(isVisible)
         let now = fixedSecondNow()
-        pruneAlertCaches(using: upcomingItems)
         evaluateAlert(now: now, settings: settings)
         updateMenuBarState(now: now, settings: settings)
         enqueueRefresh(reason: .focusFilterChanged)

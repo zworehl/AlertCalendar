@@ -1,4 +1,10 @@
+import AlertCalendarDomain
 import Foundation
+
+extension UpcomingItem: AlertOccurrence {
+    var canAlert: Bool { astronomyMoment == nil && !isDateOnlyReminder && !isAllDay }
+    var isTimedCalendarEvent: Bool { kind == .event && !isAllDay }
+}
 
 extension UpcomingItem {
     var isDateOnlyReminder: Bool {

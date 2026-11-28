@@ -81,7 +81,7 @@ extension MenuContentView {
                 isFilled: isReminderFilled
             )
         }
-        guard let moment = AstronomyMoment(eventTitle: item.title) else { return nil }
+        guard let moment = item.astronomyMoment else { return nil }
         return astronomyMarkerImage(for: moment)
     }
 
@@ -208,7 +208,7 @@ extension MenuContentView {
     }
 
     func daylightPreviewMoment(for item: UpcomingItem) -> AstronomyMoment? {
-        guard let moment = AstronomyMoment(eventTitle: item.title),
+        guard let moment = item.astronomyMoment,
               AstronomyMoment.solarMoments.contains(moment) else {
             return nil
         }

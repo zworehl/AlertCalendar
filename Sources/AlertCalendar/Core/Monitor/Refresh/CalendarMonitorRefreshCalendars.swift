@@ -9,7 +9,7 @@ extension CalendarMonitor {
 
     func setCalendarSelected(_ calendar: AvailableCalendar, isSelected: Bool) {
         var settings = snapshotSettings()
-        var ids = calendar.kind == .event ? settings.selectedEventCalendarIDs : settings.selectedReminderCalendarIDs
+        var ids = calendar.kind == .event ? settings.calendars.selectedEventCalendarIDs : settings.calendars.selectedReminderCalendarIDs
         if isSelected {
             ids.insert(calendar.id)
         } else {
@@ -17,9 +17,9 @@ extension CalendarMonitor {
         }
 
         if calendar.kind == .event {
-            settings.selectedEventCalendarIDs = ids
+            settings.calendars.selectedEventCalendarIDs = ids
         } else {
-            settings.selectedReminderCalendarIDs = ids
+            settings.calendars.selectedReminderCalendarIDs = ids
         }
         persistSettings(settings)
         refreshNow(reason: .calendarSelectionChanged)
@@ -50,9 +50,6 @@ extension CalendarMonitor {
             }
             syncStoredSelection(
                 for: .event,
-                availableIDs: Set(eventCalendars.map(\.calendarIdentifier))
-            )
-            syncStoredSlackStatusSyncRules(
                 availableIDs: Set(eventCalendars.map(\.calendarIdentifier))
             )
         } else {
@@ -115,36 +112,12 @@ extension CalendarMonitor {
     private func syncStoredSelection(selectedKey: String, availableIDs: Set<String>) {
         guard !availableIDs.isEmpty else { return }
 
-        let sortedAvailableIDs = Array(availableIDs).sorted()
-        let recoveryKey = selectedKey == DefaultsKeys.selectedEventCalendarIDs
-            ? DefaultsKeys.didAutoRecoverEmptyEventCalendarSelection
-            : DefaultsKeys.didAutoRecoverEmptyReminderCalendarSelection
-
         if defaults.object(forKey: selectedKey) == nil {
-            defaults.set(sortedAvailableIDs, forKey: selectedKey)
-        } else if let stored = defaults.stringArray(forKey: selectedKey) {
-            let filtered = stored.filter { availableIDs.contains($0) }
-            if filtered.isEmpty,
-               !stored.isEmpty,
-               !defaults.bool(forKey: recoveryKey) {
-                defaults.set(sortedAvailableIDs, forKey: selectedKey)
-                defaults.set(true, forKey: recoveryKey)
-            } else if filtered.isEmpty,
-                      stored.isEmpty,
-                      !defaults.bool(forKey: recoveryKey) {
-                defaults.set(sortedAvailableIDs, forKey: selectedKey)
-                defaults.set(true, forKey: recoveryKey)
-            } else if filtered != stored {
-                defaults.set(filtered, forKey: selectedKey)
-            }
-        } else {
-            defaults.set(sortedAvailableIDs, forKey: selectedKey)
+            defaults.set(availableIDs.sorted(), forKey: selectedKey)
         }
-
     }
 
     func normalizedAccountTitle(for calendar: EKCalendar) -> String {
-        let raw = calendar.source.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        return raw.isEmpty ? L10n.text("Other Account") : raw
+        AlertCalendarString.trimmedNonEmpty(calendar.source?.title) ?? L10n.text("Other Account")
     }
 }

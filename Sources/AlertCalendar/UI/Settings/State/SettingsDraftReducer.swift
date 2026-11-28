@@ -8,9 +8,7 @@ extension SettingsDraft {
         var settings = currentSettings
 
         settings.language = language
-        settings.includeEvents = includeEvents
-        settings.includeAllDayEvents = includeAllDayEvents
-        settings.includeReminders = includeReminders
+        settings.calendars = calendars
         settings.lookAheadHours = AppSettingsRules.normalizedDropdownWindowHours(lookAheadHours)
         settings.contextualPreviewLeadMinutes = AppSettingsRules.normalizedContextualPreviewLeadMinutes(
             contextualPreviewLeadMinutes,
@@ -55,11 +53,9 @@ extension SettingsDraft {
         settings.astronomyColorID = astronomyColorID
         settings.astronomyLatitude = AppSettingsRules.roundedCoordinate(astronomyLatitude)
         settings.astronomyLongitude = AppSettingsRules.roundedCoordinate(astronomyLongitude)
-        settings.selectedEventCalendarIDs = selectedEventCalendarIDs
-        settings.selectedReminderCalendarIDs = selectedReminderCalendarIDs
-        settings.calendarAlertRules = CalendarAlertRule.normalized(
-            calendarAlertRules,
-            validCalendarIDs: availableEventCalendarIDs
+        settings.calendars.calendarAlertRules = CalendarAlertRule.normalized(
+            calendars.calendarAlertRules,
+            validCalendarIDs: availableEventCalendarIDs.union(currentSettings.calendars.calendarAlertRules.map(\.calendarID))
         )
         settings.footballTargetCalendarID = footballTargetCalendarID
         settings.footballAutoAddCompetitionSlugs = Set(
@@ -91,13 +87,13 @@ extension SettingsDraft {
         settings.slackStatusSyncRules = SlackStatusSyncRule.normalized(
             slackStatusSyncRules,
             validConnectionIDs: Set(settings.slackConnections.map(\.id)),
-            validCalendarIDs: availableEventCalendarIDs
+            validCalendarIDs: availableEventCalendarIDs.union(currentSettings.slackStatusSyncRules.map(\.calendarID))
         )
         settings.appleMusicStatus = appleMusicStatus.normalized(
             validConnectionIDs: Set(settings.slackConnections.map(\.id))
         )
         settings.meetingBrowserRouting = meetingBrowserRouting.normalized(
-            availableCalendarIDs: availableEventCalendarIDs
+            availableCalendarIDs: availableEventCalendarIDs.union(currentSettings.meetingBrowserRouting.rules.flatMap(\.calendarIDs))
         )
 
         return settings

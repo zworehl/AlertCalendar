@@ -69,7 +69,12 @@ extension CalendarMonitor {
         lastGameSalesRefreshAttemptDate = now
 
         let calendarSnapshots = gameSaleCalendarSnapshots(now: now)
-        cleanupEndedGameSales(now: now, calendarSnapshots: calendarSnapshots)
+        do {
+            try cleanupEndedGameSales(now: now, calendarSnapshots: calendarSnapshots)
+        } catch {
+            reportGameSaleMutationFailure(error)
+            return
+        }
 
         do {
             let fetched = try await gameSalesClient.fetchScheduledSales(
@@ -89,9 +94,16 @@ extension CalendarMonitor {
             lastGameSalesRefreshAttemptFailed = true
         }
 
-        reconcileManagedGameSalesWithFetchedSchedule()
-        refreshGameSaleTrackingSnapshot(now: now, calendarSnapshots: calendarSnapshots)
-        await autoAddGameSalesIfNeeded(now: now, existingSnapshots: calendarSnapshots)
+        guard !Task.isCancelled else { return }
+        do {
+            try reconcileManagedGameSalesWithFetchedSchedule()
+        } catch {
+            reportGameSaleMutationFailure(error)
+            return
+        }
+        let currentSnapshots = gameSaleCalendarSnapshots(now: fixedSecondNow())
+        refreshGameSaleTrackingSnapshot(now: now, calendarSnapshots: currentSnapshots)
+        await autoAddGameSalesIfNeeded(now: now, existingSnapshots: currentSnapshots)
         if !lastGameSalesRefreshAttemptFailed {
             for store in ["steam", "xbox", "playStation", "nintendoSitemap"] {
                 await ExternalFeedMetrics.shared.recordAppliedData(source: "game-sales.\(store)", at: now)
@@ -101,124 +113,64 @@ extension CalendarMonitor {
         await updateDataRefreshHealth(now: fixedSecondNow())
     }
 
-    func reconcileManagedGameSalesWithFetchedSchedule() {
-        let fetchedByID = Dictionary(uniqueKeysWithValues: fetchedGameSales.map { ($0.id, $0) })
-        let targetCalendar = resolvedGameSaleTargetCalendar()
-        var nextRecords: [ManagedGameSaleEventRecord] = []
-        var needsCommit = false
-
-        for record in managedGameSaleEventRecords {
-            guard let event = resolveManagedGameSaleEvent(for: record),
-                  let currentCalendar = event.calendar else {
-                nextRecords.append(record)
-                continue
-            }
-            let desiredSale = fetchedByID[record.saleID]
-                ?? fetchedGameSales.first(where: {
-                    Self.gameSalesCalendarAssociationMatches($0, record.sale)
-                })
-                ?? record.sale
-            let desiredCalendar = targetCalendar ?? currentCalendar
-            let currentSnapshot = gameSaleSnapshot(for: event)
-            let eventMatchesSchedule = currentSnapshot.map {
-                Self.gameSalesSemanticallyMatch($0.sale, desiredSale)
-                    && $0.sale.title == desiredSale.title
-                    && $0.sale.officialURL == desiredSale.officialURL
-            } ?? false
-            let needsUpdate = !eventMatchesSchedule
-                || desiredCalendar.calendarIdentifier != currentCalendar.calendarIdentifier
-
-            if needsUpdate {
-                applyGameSale(desiredSale, to: event, calendar: desiredCalendar)
-                do {
-                    try eventStore.save(event, span: .thisEvent, commit: false)
-                    needsCommit = true
-                } catch {
-                    nextRecords.append(record)
-                    continue
-                }
-            }
-
-            nextRecords.append(
-                ManagedGameSaleEventRecord(
-                    sale: desiredSale,
-                    calendarIdentifier: desiredCalendar.calendarIdentifier,
-                    eventIdentifier: event.eventIdentifier,
-                    eventUID: normalizedEventUID(for: event)
-                )
-            )
-        }
-
-        if needsCommit {
-            do {
-                try eventStore.commit()
-            } catch {
-                return
-            }
-        }
-        persistManagedGameSaleEventRecords(nextRecords)
+    func reportGameSaleMutationFailure(_ error: Error) {
+        gameSalesErrorDescription = AlertCalendarLanguage.errorMessage(error)
+        lastGameSalesRefreshAttemptFailed = true
     }
 
-    func cleanupEndedGameSales(
-        now: Date,
-        calendarSnapshots: [GameSaleCalendarSnapshot]? = nil
-    ) {
+    func reconcileManagedGameSalesWithFetchedSchedule() throws {
+        guard hasEventsAccess, let target = resolvedGameSaleTargetCalendar() else { return }
+        let fetched = Dictionary(fetchedGameSales.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let records = try calendarMutations.perform { batch in
+            try managedGameSaleEventRecords.map { record -> (ManagedGameSaleEventRecord, EKEvent?, GameSaleEvent) in
+                guard let event = resolveManagedGameSaleEvent(for: record),
+                      let currentCalendar = event.calendar else { return (record, nil, record.sale) }
+                let sale = fetched[record.saleID] ?? fetchedGameSales.first {
+                    Self.gameSalesCalendarAssociationMatches($0, record.sale)
+                } ?? record.sale
+                let destination = record.createdByAlertCalendar == true ? target : currentCalendar
+                let matches = gameSaleSnapshot(for: event).map {
+                    Self.gameSalesSemanticallyMatch($0.sale, sale)
+                        && $0.sale.title == sale.title && $0.sale.officialURL == sale.officialURL
+                } ?? false
+                if !matches || currentCalendar.calendarIdentifier != destination.calendarIdentifier {
+                    applyGameSale(sale, to: event, calendar: destination)
+                    try batch.save(event)
+                }
+                return (record, event, sale)
+            }
+        }
+        persistManagedGameSaleEventRecords(records.map { record, event, sale in
+            guard let event, let calendarID = event.calendar?.calendarIdentifier else { return record }
+            return ManagedGameSaleEventRecord(sale: sale, calendarIdentifier: calendarID,
+                eventIdentifier: event.eventIdentifier, eventUID: normalizedEventUID(for: event),
+                createdByAlertCalendar: record.createdByAlertCalendar)
+        })
+    }
+
+    func cleanupEndedGameSales(now: Date, calendarSnapshots: [GameSaleCalendarSnapshot]) throws {
         guard hasEventsAccess else { return }
         let removeExternal = defaults.bool(forKey: DefaultsKeys.removeEndedGameSalesAutomatically)
-            && resolvedGameSaleTargetCalendar().map {
-                Self.isDedicatedGameSalesCalendarTitle($0.title)
-            } == true
-        let calendarSnapshots = calendarSnapshots ?? gameSaleCalendarSnapshots(now: now)
-        var eventIdentifiersToRemove: Set<String> = []
-        var recordsToKeep: [ManagedGameSaleEventRecord] = []
-        var needsCommit = false
-
-        for record in managedGameSaleEventRecords {
-            guard let event = resolveManagedGameSaleEvent(for: record) else {
-                if record.sale.endDateExclusive > now {
-                    addDismissedGameSaleID(record.saleID)
-                }
-                continue
+            && resolvedGameSaleTargetCalendar().map { Self.isDedicatedGameSalesCalendarTitle($0.title) } == true
+        let retained = try calendarMutations.perform { batch in
+            var removed: Set<String> = []
+            let retained = try managedGameSaleEventRecords.filter { record in
+                guard record.sale.endDateExclusive <= now,
+                      let event = resolveManagedGameSaleEvent(for: record) else { return true }
+                try batch.remove(event)
+                removed.insert(event.calendarItemIdentifier)
+                return false
             }
-
-            if record.sale.endDateExclusive <= now {
-                do {
-                    try eventStore.remove(event, span: .thisEvent, commit: false)
-                    if let identifier = event.eventIdentifier {
-                        eventIdentifiersToRemove.insert(identifier)
+            if removeExternal {
+                for snapshot in calendarSnapshots where snapshot.sale.endDateExclusive <= now {
+                    if removed.insert(snapshot.event.calendarItemIdentifier).inserted {
+                        try batch.remove(snapshot.event)
                     }
-                    needsCommit = true
-                } catch {
-                    recordsToKeep.append(record)
-                }
-            } else {
-                recordsToKeep.append(record)
-            }
-        }
-
-        if removeExternal {
-            for snapshot in calendarSnapshots where snapshot.sale.endDateExclusive <= now {
-                if let identifier = snapshot.event.eventIdentifier,
-                   eventIdentifiersToRemove.contains(identifier) {
-                    continue
-                }
-                do {
-                    try eventStore.remove(snapshot.event, span: .thisEvent, commit: false)
-                    needsCommit = true
-                } catch {
-                    continue
                 }
             }
+            return retained
         }
-
-        if needsCommit {
-            do {
-                try eventStore.commit()
-            } catch {
-                return
-            }
-        }
-        persistManagedGameSaleEventRecords(recordsToKeep)
+        persistManagedGameSaleEventRecords(retained)
     }
 
     func gameSaleAutoAddStores() -> Set<GameStore> {
@@ -256,10 +208,9 @@ extension CalendarMonitor {
                 continue
             }
 
-            if let existingSnapshot = existingSnapshots.first(where: {
+            if existingSnapshots.contains(where: {
                 Self.gameSalesCalendarAssociationMatches($0.sale, sale)
             }) {
-                upsertManagedGameSaleEventRecord(for: existingSnapshot.event, sale: sale)
                 continue
             }
             guard !isGameSalePresent(sale) else { continue }

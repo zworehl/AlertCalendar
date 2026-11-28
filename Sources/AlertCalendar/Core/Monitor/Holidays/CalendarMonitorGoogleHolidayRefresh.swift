@@ -24,11 +24,14 @@ extension CalendarMonitor {
             if forceRefresh || !managedGoogleHolidayEventRecords.isEmpty {
                 isSyncingGoogleHolidays = true
                 defer { finishGoogleHolidayRefresh() }
-                await removeAllManagedGoogleHolidayEvents(expectedSettings: settings)
-                defaults.set(
-                    Self.currentGoogleHolidayIdentityVersion,
-                    forKey: DefaultsKeys.googleHolidayIdentityVersion
-                )
+                do {
+                    try await removeAllManagedGoogleHolidayEvents(expectedSettings: settings)
+                    defaults.set(Self.currentGoogleHolidayIdentityVersion, forKey: DefaultsKeys.googleHolidayIdentityVersion)
+                } catch is CancellationError {
+                    return
+                } catch {
+                    googleHolidaySyncErrorDescription = L10n.text("Some managed holiday events could not be removed.")
+                }
             }
             return
         }
@@ -85,7 +88,6 @@ extension CalendarMonitor {
             for id in countryIDs.subtracting(result.failedCountryIDs) {
                 await ExternalFeedMetrics.shared.recordAppliedData(source: "google-holidays.\(id.lowercased())", at: now)
             }
-            ensureGoogleHolidayTargetCalendarIsSelected(targetCalendar.calendarIdentifier)
             if result.isComplete {
                 markGoogleHolidaysRefreshed(at: now)
                 defaults.set(now, forKey: DefaultsKeys.googleHolidayLastRefreshDate)

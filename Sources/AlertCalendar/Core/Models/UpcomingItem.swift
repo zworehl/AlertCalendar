@@ -28,6 +28,7 @@ struct UpcomingItem: Identifiable, Equatable {
     let calendarName: String
     let calendarColor: AlertCalendarColor
     let kind: CalendarItemKind
+    let astronomyMoment: AstronomyMoment?
     let gameStore: GameStore?
     let footballMatch: FootballFixtureMatch?
     let footballMenuBarDisplay: FootballMenuBarDisplay?
@@ -60,6 +61,7 @@ struct UpcomingItem: Identifiable, Equatable {
         calendarName: String,
         calendarColor: AlertCalendarColor,
         kind: CalendarItemKind,
+        astronomyMoment: AstronomyMoment? = nil,
         gameStore: GameStore? = nil,
         footballMatch: FootballFixtureMatch?,
         footballMenuBarDisplay: FootballMenuBarDisplay?
@@ -98,6 +100,7 @@ struct UpcomingItem: Identifiable, Equatable {
         self.calendarName = calendarName
         self.calendarColor = calendarColor
         self.kind = kind
+        self.astronomyMoment = astronomyMoment
         self.gameStore = gameStore
         self.footballMatch = footballMatch
         self.footballMenuBarDisplay = footballMenuBarDisplay

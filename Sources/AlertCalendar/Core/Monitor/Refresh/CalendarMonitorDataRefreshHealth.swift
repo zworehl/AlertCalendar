@@ -50,9 +50,9 @@ extension CalendarMonitor {
         let settings = snapshotSettings()
         let health = DataRefreshHealth.shared
         let states: [(String, String, String?)] = [
-            ("calendar.access", L10n.text("Calendar"), (settings.includeEvents || settings.includeAllDayEvents) && !hasEventsAccess
+            ("calendar.access", L10n.text("Calendar"), (settings.calendars.includeEvents || settings.calendars.includeAllDayEvents) && !hasEventsAccess
                 ? "Calendar access is unavailable. Check macOS permissions." : nil),
-            ("reminders", L10n.text("Reminders"), settings.includeReminders
+            ("reminders", L10n.text("Reminders"), settings.calendars.includeReminders
                 ? (hasRemindersAccess ? dataRefreshHealthState.reminderError : "Reminders access is unavailable. Check macOS permissions.") : nil),
             ("location", "Astronomy location", settings.useAutomaticAstronomyLocation ? dataRefreshHealthState.locationError : nil),
             ("slack", "Slack", settings.slackConnections.isEmpty ? nil : slackStatusSyncErrorDescription),

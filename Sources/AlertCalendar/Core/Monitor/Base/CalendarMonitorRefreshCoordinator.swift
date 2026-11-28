@@ -64,6 +64,14 @@ final class CalendarMonitorRefreshCoordinator {
         task = Task { @MainActor [weak self] in
             guard let self else { return }
             defer {
+                if Task.isCancelled {
+                    completeRequests(pendingRequestIDs)
+                    pendingReasons.removeAll()
+                    pendingRequestIDs.removeAll()
+                    hasPendingRefresh = false
+                    diagnostics.pendingReasons.removeAll()
+                    publishDiagnostics(diagnostics)
+                }
                 isRunning = false
                 task = nil
             }

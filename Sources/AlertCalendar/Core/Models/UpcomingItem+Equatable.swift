@@ -27,6 +27,7 @@ extension UpcomingItem {
             && lhs.calendarName == rhs.calendarName
             && lhs.calendarColor == rhs.calendarColor
             && lhs.kind == rhs.kind
+            && lhs.astronomyMoment == rhs.astronomyMoment
             && lhs.gameStore == rhs.gameStore
             && lhs.footballMatch == rhs.footballMatch
             && lhs.footballMenuBarDisplay == rhs.footballMenuBarDisplay

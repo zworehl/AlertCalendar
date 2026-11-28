@@ -27,7 +27,7 @@ struct SettingsView: View {
     @State var availableEventCalendars: [AvailableCalendar] = []
     @State var availableReminderCalendars: [AvailableCalendar] = []
     @State var calendarAccessDescription = L10n.text("Requesting access...")
-    @State var calendarAlertRuleStatusDescription: String?
+    @State var calendarAlertRuleStatus: CalendarAlertSyncStatus?
     @State var astronomyLocationStatus = L10n.text("Manual coordinates")
     @State var eventAuthorizationStatus: EKAuthorizationStatus = .notDetermined
     @State var reminderAuthorizationStatus: EKAuthorizationStatus = .notDetermined
@@ -134,8 +134,8 @@ struct SettingsView: View {
         .onReceive(monitor.$calendarAccessDescription.removeDuplicates()) { description in
             calendarAccessDescription = description
         }
-        .onReceive(monitor.$calendarAlertRuleStatusDescription.removeDuplicates()) { description in
-            calendarAlertRuleStatusDescription = description
+        .onReceive(monitor.$calendarAlertRuleStatus.removeDuplicates()) { description in
+            calendarAlertRuleStatus = description
         }
         .onReceive(monitor.$slackRuntimeStatusDescription.removeDuplicates()) { description in
             slackRuntimeStatusDescription = description

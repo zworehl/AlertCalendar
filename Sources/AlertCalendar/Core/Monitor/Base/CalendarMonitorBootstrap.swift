@@ -1,3 +1,4 @@
+import AlertCalendarDomain
 import AppKit
 import Combine
 import EventKit
@@ -12,8 +13,8 @@ extension CalendarMonitor {
 
         let settings = snapshotSettings()
         let hasEnabledCalendarSourceAccess =
-            (hasEventsAccess && (settings.includeEvents || settings.includeAllDayEvents))
-            || (hasRemindersAccess && settings.includeReminders)
+            (hasEventsAccess && (settings.calendars.includeEvents || settings.calendars.includeAllDayEvents))
+            || (hasRemindersAccess && settings.calendars.includeReminders)
         let shouldConfirmMenuBarSnapshot = Self.shouldConfirmInitialMenuBarSnapshot(
             hasEnabledCalendarSourceAccess: hasEnabledCalendarSourceAccess,
             menuBarQueueIsEmpty: unifiedMenuBarQueue(
@@ -95,6 +96,7 @@ extension CalendarMonitor {
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
                 guard let self else { return }
+                self.refreshCalendarAuthorizationStatus()
                 self.scheduleFocusFilterRefresh()
                 self.synchronizeCalendarStateIfNeeded()
                 self.scheduleAutomaticAstronomyLocationRefresh(trigger: .appActivation)
@@ -214,10 +216,12 @@ extension CalendarMonitor {
             lastDate: lastAgendaSummaryAvailabilityCheckDate,
             interval: CalendarMonitorCadence.agendaSummaryAvailabilityRefreshInterval
         )
-        includeDeadline(
-            lastDate: lastCalendarStateRefreshDate,
-            interval: CalendarMonitorCadence.calendarStateRefreshInterval
-        )
+        if hasEventsAccess || hasRemindersAccess {
+            includeDeadline(
+                lastDate: lastCalendarStateRefreshDate,
+                interval: CalendarMonitorCadence.calendarStateRefreshInterval
+            )
+        }
         includeDeadline(
             lastDate: lastPeriodicRefreshDate,
             interval: CalendarMonitorCadence.periodicRefreshInterval
@@ -347,17 +351,26 @@ extension CalendarMonitor {
 
     func updateMenuBarAlertAnimation(now: Date) {
         guard currentSettings.enableBlinkAlert,
-              combinedMenuBarAlertedSegmentIndex != nil
+              menuBarPresentationModel.state.alertedSegmentIndex != nil
         else {
             setMenuBarAlertAnimationEnabled(false)
-            setIfChanged(\.combinedMenuBarAlertTextOpacity, to: 0)
             menuBarPresentationModel.setAlertTextOpacity(0)
             return
         }
 
         let opacity = Self.alertBlinkTextOpacity(now: now)
-        setIfChanged(\.combinedMenuBarAlertTextOpacity, to: opacity)
         menuBarPresentationModel.setAlertTextOpacity(opacity)
+    }
+
+    func refreshCalendarAuthorizationStatus() {
+        let events = Self.hasFullEventKitAccess(EKEventStore.authorizationStatus(for: .event))
+        let reminders = Self.hasFullEventKitAccess(EKEventStore.authorizationStatus(for: .reminder))
+        guard events != hasEventsAccess || reminders != hasRemindersAccess else { return }
+        hasEventsAccess = events
+        hasRemindersAccess = reminders
+        updateAccessDescription()
+        refreshNow(reason: .calendarSync)
+        rescheduleHeartbeat()
     }
 
     func requestCalendarAccess() async {
@@ -434,13 +447,13 @@ extension CalendarMonitor {
     func updateAccessDescription() {
         switch (hasEventsAccess, hasRemindersAccess) {
         case (true, true):
-            calendarAccessDescription = "Calendar + Reminders access granted."
+            calendarAccessDescription = L10n.text("Calendar + Reminders access granted.")
         case (true, false):
-            calendarAccessDescription = "Calendar events granted. Reminders denied."
+            calendarAccessDescription = L10n.text("Calendar events granted. Reminders denied.")
         case (false, true):
-            calendarAccessDescription = "Reminders granted. Calendar events denied."
+            calendarAccessDescription = L10n.text("Reminders granted. Calendar events denied.")
         case (false, false):
-            calendarAccessDescription = "Calendar and Reminders access denied."
+            calendarAccessDescription = L10n.text("Calendar and Reminders access denied.")
         }
     }
 }

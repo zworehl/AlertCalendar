@@ -329,6 +329,18 @@ final class GameSaleCalendarRulesTests: XCTestCase {
         XCTAssertNil(CalendarMonitor.gameSaleAutoAddBatchNotificationMessage(for: [sales[0]]))
     }
 
+    func testLegacyRecordCannotAuthorizeChangesToPersonalEvents() throws {
+        let record = ManagedGameSaleEventRecord(sale: makeSale(), calendarIdentifier: "personal",
+            eventIdentifier: "existing", eventUID: "uid")
+        let encoded = try JSONEncoder().encode(record)
+        var legacy = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        legacy.removeValue(forKey: "createdByAlertCalendar")
+        let restored = try JSONDecoder().decode(ManagedGameSaleEventRecord.self, from: JSONSerialization.data(withJSONObject: legacy))
+        XCTAssertFalse(restored.permitsAutomaticChanges(inDedicatedCalendar: false))
+        XCTAssertTrue(restored.permitsAutomaticChanges(inDedicatedCalendar: true))
+        XCTAssertTrue(record.permitsAutomaticChanges(inDedicatedCalendar: false))
+    }
+
     func testManagedRecordCodableRoundTripPreservesSaleAndCalendarIdentity() throws {
         let record = ManagedGameSaleEventRecord(
             sale: makeSale(),

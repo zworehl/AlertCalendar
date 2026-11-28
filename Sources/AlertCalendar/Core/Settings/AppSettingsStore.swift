@@ -50,9 +50,14 @@ struct AppSettingsStore {
 
         return AppSettings(
             language: AppLanguage(rawValue: defaults.string(forKey: DefaultsKeys.language) ?? "") ?? .english,
-            includeEvents: defaults.bool(forKey: DefaultsKeys.includeEvents),
-            includeAllDayEvents: defaults.bool(forKey: DefaultsKeys.includeAllDayEvents),
-            includeReminders: defaults.bool(forKey: DefaultsKeys.includeReminders),
+            calendars: CalendarSettings(
+                includeEvents: defaults.bool(forKey: DefaultsKeys.includeEvents),
+                includeAllDayEvents: defaults.bool(forKey: DefaultsKeys.includeAllDayEvents),
+                includeReminders: defaults.bool(forKey: DefaultsKeys.includeReminders),
+                selectedEventCalendarIDs: selectedCalendarIDs(for: .event),
+                selectedReminderCalendarIDs: selectedCalendarIDs(for: .reminder),
+                calendarAlertRules: calendarAlertRules()
+            ),
             includeAstronomy: defaults.bool(forKey: DefaultsKeys.includeAstronomy),
             includeSunriseSunset: defaults.bool(forKey: DefaultsKeys.includeSunriseSunset),
             includeSolarNoonMidnight: defaults.bool(forKey: DefaultsKeys.includeSolarNoonMidnight),
@@ -62,9 +67,6 @@ struct AppSettingsStore {
             astronomyColorID: defaults.string(forKey: DefaultsKeys.astronomyColorID) ?? defaultSettings.astronomyColorID,
             astronomyLatitude: defaults.double(forKey: DefaultsKeys.astronomyLatitude),
             astronomyLongitude: defaults.double(forKey: DefaultsKeys.astronomyLongitude),
-            selectedEventCalendarIDs: selectedCalendarIDs(for: .event),
-            selectedReminderCalendarIDs: selectedCalendarIDs(for: .reminder),
-            calendarAlertRules: calendarAlertRules(),
             lookAheadHours: lookAheadHours,
             contextualPreviewLeadMinutes: AppSettingsRules.normalizedContextualPreviewLeadMinutes(
                 defaults.integer(forKey: DefaultsKeys.contextualPreviewLeadMinutes),
@@ -166,9 +168,9 @@ struct AppSettingsStore {
 
         defaults.set(settings.language.rawValue, forKey: DefaultsKeys.language)
         defaults.set([settings.language.rawValue], forKey: "AppleLanguages")
-        defaults.set(settings.includeEvents, forKey: DefaultsKeys.includeEvents)
-        defaults.set(settings.includeAllDayEvents, forKey: DefaultsKeys.includeAllDayEvents)
-        defaults.set(settings.includeReminders, forKey: DefaultsKeys.includeReminders)
+        defaults.set(settings.calendars.includeEvents, forKey: DefaultsKeys.includeEvents)
+        defaults.set(settings.calendars.includeAllDayEvents, forKey: DefaultsKeys.includeAllDayEvents)
+        defaults.set(settings.calendars.includeReminders, forKey: DefaultsKeys.includeReminders)
         defaults.set(settings.includeAstronomy, forKey: DefaultsKeys.includeAstronomy)
         defaults.set(settings.includeSunriseSunset, forKey: DefaultsKeys.includeSunriseSunset)
         defaults.set(settings.includeSolarNoonMidnight, forKey: DefaultsKeys.includeSolarNoonMidnight)
@@ -178,10 +180,10 @@ struct AppSettingsStore {
         defaults.set(settings.astronomyColorID, forKey: DefaultsKeys.astronomyColorID)
         defaults.set(AppSettingsRules.roundedCoordinate(settings.astronomyLatitude), forKey: DefaultsKeys.astronomyLatitude)
         defaults.set(AppSettingsRules.roundedCoordinate(settings.astronomyLongitude), forKey: DefaultsKeys.astronomyLongitude)
-        defaults.set(Array(settings.selectedEventCalendarIDs).sorted(), forKey: DefaultsKeys.selectedEventCalendarIDs)
-        defaults.set(Array(settings.selectedReminderCalendarIDs).sorted(), forKey: DefaultsKeys.selectedReminderCalendarIDs)
+        defaults.set(Array(settings.calendars.selectedEventCalendarIDs).sorted(), forKey: DefaultsKeys.selectedEventCalendarIDs)
+        defaults.set(Array(settings.calendars.selectedReminderCalendarIDs).sorted(), forKey: DefaultsKeys.selectedReminderCalendarIDs)
         if let encodedCalendarAlertRules = try? JSONEncoder().encode(
-            CalendarAlertRule.normalized(settings.calendarAlertRules)
+            CalendarAlertRule.normalized(settings.calendars.calendarAlertRules)
         ) {
             defaults.set(encodedCalendarAlertRules, forKey: DefaultsKeys.calendarAlertRules)
         }
@@ -367,9 +369,9 @@ struct AppSettingsStore {
 
         return [
             DefaultsKeys.language: defaultSettings.language.rawValue,
-            DefaultsKeys.includeEvents: defaultSettings.includeEvents,
-            DefaultsKeys.includeAllDayEvents: defaultSettings.includeAllDayEvents,
-            DefaultsKeys.includeReminders: defaultSettings.includeReminders,
+            DefaultsKeys.includeEvents: defaultSettings.calendars.includeEvents,
+            DefaultsKeys.includeAllDayEvents: defaultSettings.calendars.includeAllDayEvents,
+            DefaultsKeys.includeReminders: defaultSettings.calendars.includeReminders,
             DefaultsKeys.includeAstronomy: defaultSettings.includeAstronomy,
             DefaultsKeys.includeSunriseSunset: defaultSettings.includeSunriseSunset,
             DefaultsKeys.includeSolarNoonMidnight: defaultSettings.includeSolarNoonMidnight,
@@ -423,8 +425,6 @@ struct AppSettingsStore {
             DefaultsKeys.slackMeetingStatusText: defaultSettings.slackMeetingStatusText,
             DefaultsKeys.slackMeetingStatusEmoji: defaultSettings.slackMeetingStatusEmoji,
             DefaultsKeys.meetingBrowserRouting: (try? JSONEncoder().encode(defaultSettings.meetingBrowserRouting)) ?? Data(),
-            DefaultsKeys.didAutoRecoverEmptyEventCalendarSelection: false,
-            DefaultsKeys.didAutoRecoverEmptyReminderCalendarSelection: false,
         ]
     }
 

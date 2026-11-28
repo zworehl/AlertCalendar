@@ -145,6 +145,27 @@ final class AgendaSummaryLinkPreviewTests: XCTestCase {
         XCTAssertFalse(enriched.items.first?.linkedPagePreviews.joined().contains(sourceURL.absoluteString) == true)
     }
 
+    func testSpanishPreviewFollowsTheHTTPRedirectHeader() async throws {
+        let previous = AlertCalendarLanguage.current
+        defer { AlertCalendarLanguage.current = previous }
+        AlertCalendarLanguage.current = .spanishLatinAmerica
+        let source = URL(string: "https://example.com/start")!
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [AgendaSummaryLinkPreviewMockURLProtocol.self]
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+        AgendaSummaryLinkPreviewMockURLProtocol.requestHandler = { request in
+            let first = request.url == source
+            let response = try XCTUnwrap(HTTPURLResponse(url: request.url!, statusCode: first ? 302 : 200,
+                httpVersion: nil, headerFields: first ? ["Location": "/agenda"] : ["Content-Type": "text/html"]))
+            return (response, first ? Data() : Data("<title>Agenda final</title>".utf8))
+        }
+        let client = AgendaSummaryLinkPreviewClient(session: session, hostEligibilityProvider: { _ in true })
+        let item = makeItem(urls: [source])
+        let result = await client.requestByAddingLinkedPagePreviews(AgendaSummaryRequest(now: item.date, upcomingItems: [item]))
+        XCTAssertTrue(result.items.first?.linkedPagePreviews.first?.contains("Agenda final") == true)
+    }
+
     func testClientFetchesEveryEligibleURLFromEveryEvent() async throws {
         let firstURL = URL(string: "https://example.com/first")!
         let secondURL = URL(string: "https://example.com/second")!

@@ -1,15 +1,6 @@
 import Foundation
 
 extension CalendarMonitor {
-    /// Staging and commit stay synchronous on the main actor. On failure the
-    /// current uncommitted batch is discarded before another writer can run.
-    nonisolated static func withGoogleHolidayRollback<Value>(
-        _ operation: () throws -> Value, rollback: () -> Void
-    ) throws -> Value {
-        do { return try operation() }
-        catch { rollback(); throw error }
-    }
-
     func queueGoogleHolidayRefresh(force: Bool) {
         googleHolidayState.refreshRequested = true
         googleHolidayState.forceRefreshRequested = googleHolidayState.forceRefreshRequested || force

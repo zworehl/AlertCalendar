@@ -2,9 +2,7 @@ import Foundation
 
 struct SettingsDraft: Equatable {
     var language: AppLanguage
-    var includeEvents: Bool
-    var includeAllDayEvents: Bool
-    var includeReminders: Bool
+    var calendars: CalendarSettings
     var lookAheadHours: Int
     var contextualPreviewLeadMinutes: Int
     var menuBarRotationWindowMinutes: Int
@@ -33,9 +31,6 @@ struct SettingsDraft: Equatable {
     var astronomyColorID: String
     var astronomyLatitude: Double
     var astronomyLongitude: Double
-    var selectedEventCalendarIDs: Set<String>
-    var selectedReminderCalendarIDs: Set<String>
-    var calendarAlertRules: [CalendarAlertRule]
     var footballTargetCalendarID: String
     var footballAutoAddCompetitionSlugs: Set<String>
     var footballCalendarAlertOption: FootballCalendarAlertOption
@@ -61,9 +56,7 @@ struct SettingsDraft: Equatable {
 
     init(settings: AppSettings) {
         language = settings.language
-        includeEvents = settings.includeEvents
-        includeAllDayEvents = settings.includeAllDayEvents
-        includeReminders = settings.includeReminders
+        calendars = settings.calendars
         lookAheadHours = settings.lookAheadHours
         contextualPreviewLeadMinutes = settings.contextualPreviewLeadMinutes
         menuBarRotationWindowMinutes = settings.menuBarRotationWindowMinutes
@@ -92,9 +85,6 @@ struct SettingsDraft: Equatable {
         astronomyColorID = settings.astronomyColorID
         astronomyLatitude = settings.astronomyLatitude
         astronomyLongitude = settings.astronomyLongitude
-        selectedEventCalendarIDs = settings.selectedEventCalendarIDs
-        selectedReminderCalendarIDs = settings.selectedReminderCalendarIDs
-        calendarAlertRules = settings.calendarAlertRules
         footballTargetCalendarID = settings.footballTargetCalendarID
         footballAutoAddCompetitionSlugs = settings.footballAutoAddCompetitionSlugs
         footballCalendarAlertOption = settings.footballCalendarAlertOption

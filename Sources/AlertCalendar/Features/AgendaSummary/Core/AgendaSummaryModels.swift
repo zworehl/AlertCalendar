@@ -152,8 +152,7 @@ struct AgendaSummaryRequest: Equatable, Sendable {
     }
 
     private static func isRelevantForSummary(_ item: UpcomingItem) -> Bool {
-        item.calendarName.caseInsensitiveCompare(L10n.text("Astronomy")) != .orderedSame
-            && AstronomyMoment(eventTitle: item.title) == nil
+        item.astronomyMoment == nil
     }
 
     var fingerprint: Int {
@@ -252,7 +251,7 @@ struct AgendaSummaryRequest: Equatable, Sendable {
     }
 
     private static func attentionLevel(for item: UpcomingItem) -> String {
-        if item.isAllDay || item.calendarName == L10n.text("Astronomy") {
+        if item.isAllDay || item.astronomyMoment != nil {
             return "background"
         }
         return "primary"

@@ -162,7 +162,7 @@ extension CalendarMonitor {
     }
 
     func preferredSlackCalendarID(from settings: AppSettings) -> String? {
-        if let selectedDefault = availableEventCalendars.first(where: { settings.selectedEventCalendarIDs.contains($0.id) }) {
+        if let selectedDefault = availableEventCalendars.first(where: { settings.calendars.selectedEventCalendarIDs.contains($0.id) }) {
             return selectedDefault.id
         }
 
@@ -189,18 +189,5 @@ extension CalendarMonitor {
             validConnectionIDs: Set(settings.slackConnections.map(\.id)),
             validCalendarIDs: Set(availableEventCalendars.map(\.id))
         )
-    }
-
-    func syncStoredSlackStatusSyncRules(availableIDs: Set<String>) {
-        var settings = snapshotSettings()
-        let normalizedRules = SlackStatusSyncRule.normalized(
-            settings.slackStatusSyncRules,
-            validConnectionIDs: Set(settings.slackConnections.map(\.id)),
-            validCalendarIDs: availableIDs
-        )
-
-        guard normalizedRules != settings.slackStatusSyncRules else { return }
-        settings.slackStatusSyncRules = normalizedRules
-        persistSettings(settings)
     }
 }

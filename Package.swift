@@ -13,9 +13,11 @@ let package = Package(
         .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.10.0"),
     ],
     targets: [
+        .target(name: "AlertCalendarDomain"),
         .executableTarget(
             name: "AlertCalendar",
             dependencies: [
+                "AlertCalendarDomain",
                 .product(name: "Sparkle", package: "Sparkle"),
             ],
             path: "Sources/AlertCalendar",
@@ -27,7 +29,7 @@ let package = Package(
         ),
         .testTarget(
             name: "AlertCalendarTests",
-            dependencies: ["AlertCalendar"],
+            dependencies: ["AlertCalendar", "AlertCalendarDomain"],
             path: "Tests/AlertCalendarTests",
             resources: [.process("Fixtures")]
         ),

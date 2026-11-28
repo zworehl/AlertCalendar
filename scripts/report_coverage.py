@@ -10,7 +10,7 @@ import sys
 
 
 def source_metrics(export: dict, root: Path) -> dict[str, dict]:
-    source_root = (root / "Sources/AlertCalendar").resolve()
+    source_root = (root / "Sources").resolve()
     files = {}
     for group in export.get("data", []):
         for entry in group.get("files", []):

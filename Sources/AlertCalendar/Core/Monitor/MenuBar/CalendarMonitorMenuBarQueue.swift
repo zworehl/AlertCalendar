@@ -14,16 +14,16 @@ extension CalendarMonitor {
     func unifiedMenuBarQueue(now: Date, settings: AppSettings) -> [UpcomingItem] {
         let futureWindowSeconds = TimeInterval(max(5, settings.menuBarRotationWindowMinutes) * 60)
         let futureWindowEnd = now.addingTimeInterval(futureWindowSeconds)
-        let timedItems = upcomingItems.filter {
+        let eligibleUpcomingItems = upcomingItems.filter {
             !Self.shouldPinLiveFootballItem($0, settings: settings)
-                && isTimedItemDisplayableInMenuBar($0, now: now)
-                && Self.shouldIncludeTimedItemInMenuBarRotation(
+                && isUpcomingItemDisplayableInMenuBar($0, now: now)
+                && Self.shouldIncludeUpcomingItemInMenuBarRotation(
                     $0,
                     now: now,
                     futureWindowSeconds: futureWindowSeconds
                 )
         }
-        let allDayItems = settings.includeAllDayEvents ? allDayEventItems.filter {
+        let allDayItems = settings.calendars.includeAllDayEvents ? allDayEventItems.filter {
             Self.shouldIncludeAllDayItemInMenuBarRotation(
                 startDate: $0.date,
                 endDate: $0.endDate,
@@ -31,7 +31,7 @@ extension CalendarMonitor {
                 futureWindowEnd: futureWindowEnd
             )
         } : []
-        let merged = deduplicatedItemsByNotificationKey(timedItems + allDayItems)
+        let merged = deduplicatedItemsByNotificationKey(eligibleUpcomingItems + allDayItems)
         let candidates = Self.menuBarRotationCandidates(
             from: merged,
             now: now,
@@ -78,9 +78,9 @@ extension CalendarMonitor {
         let futureWindowSeconds = TimeInterval(max(5, settings.menuBarRotationWindowMinutes) * 60)
         let menuBarFutureWindowEnd = now.addingTimeInterval(futureWindowSeconds)
 
-        let hasTimedItemsOutsideMenuBarWindow = upcomingItems.contains { item in
-            isTimedItemDisplayableInMenuBar(item, now: now)
-                && !Self.shouldIncludeTimedItemInMenuBarRotation(
+        let hasUpcomingItemsOutsideWindow = upcomingItems.contains { item in
+            isUpcomingItemDisplayableInMenuBar(item, now: now)
+                && !Self.shouldIncludeUpcomingItemInMenuBarRotation(
                     item,
                     now: now,
                     futureWindowSeconds: futureWindowSeconds
@@ -92,11 +92,11 @@ extension CalendarMonitor {
                 )
         }
 
-        if hasTimedItemsOutsideMenuBarWindow {
+        if hasUpcomingItemsOutsideWindow {
             return true
         }
 
-        return settings.includeAllDayEvents && allDayEventItems.contains { item in
+        return settings.calendars.includeAllDayEvents && allDayEventItems.contains { item in
             Self.shouldIncludeInDropdownPreviewWindow(
                 item,
                 now: now,

@@ -39,6 +39,7 @@ extension CalendarMonitor {
         workspaceResumeObserver = nil
         appActivationObserver = nil
         refreshCoordinator.task?.cancel()
+        feedRefreshCoordinator.task?.cancel()
         calendarAlertFullSyncTask?.cancel()
         eventTitleRewriteTask?.cancel()
         eventTitleRewriteRetryTask?.cancel()

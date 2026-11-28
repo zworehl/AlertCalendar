@@ -1,3 +1,4 @@
+import AlertCalendarDomain
 import AppKit
 import EventKit
 import Foundation
@@ -23,57 +24,15 @@ extension CalendarMonitor {
         }
     }
 
-    func setColorIfChanged(_ keyPath: ReferenceWritableKeyPath<CalendarMonitor, NSColor>, to newValue: NSColor) {
-        let current = self[keyPath: keyPath]
-        if !current.isEqual(newValue) {
-            self[keyPath: keyPath] = newValue
-        }
-    }
-
-    func setColorArrayIfChanged(_ keyPath: ReferenceWritableKeyPath<CalendarMonitor, [NSColor]>, to newValue: [NSColor]) {
-        let current = self[keyPath: keyPath]
-        guard current.count == newValue.count else {
-            self[keyPath: keyPath] = newValue
-            return
-        }
-
-        let differs = zip(current, newValue).contains { left, right in
-            !left.isEqual(right)
-        }
-        if differs {
-            self[keyPath: keyPath] = newValue
-        }
-    }
-
     func applyMenuBarPresentationState(_ state: MenuBarPresentationState) {
-        let shouldAnimateAlert = state.alertedSegmentIndex != nil && currentSettings.enableBlinkAlert
-        let previousAlertedSegmentIndex = combinedMenuBarAlertedSegmentIndex
-
-        setIfChanged(\.combinedMenuBarLabel, to: state.label)
-        setColorIfChanged(\.combinedMenuBarColor, to: state.color)
-        setIfChanged(\.combinedMenuBarAlertedSegmentIndex, to: state.alertedSegmentIndex)
-        if !shouldAnimateAlert || previousAlertedSegmentIndex != state.alertedSegmentIndex || menuBarAnimationCancellable == nil {
-            setIfChanged(\.combinedMenuBarAlertTextOpacity, to: state.alertTextOpacity)
+        let previous = menuBarPresentationModel.state
+        let animate = state.alertedSegmentIndex != nil && currentSettings.enableBlinkAlert
+        var next = state
+        if animate, menuBarAnimationCancellable != nil, previous.alertedSegmentIndex == state.alertedSegmentIndex {
+            next.alertTextOpacity = previous.alertTextOpacity
         }
-        setColorArrayIfChanged(\.combinedMenuBarDotColors, to: state.dotColors)
-        setIfChanged(\.combinedMenuBarMarkerStyles, to: state.markerStyles)
-        setIfChanged(\.combinedMenuBarSegments, to: state.segments)
-        setColorArrayIfChanged(\.combinedMenuBarSegmentBackgroundColors, to: state.segmentBackgroundColors)
-        setIfChanged(\.combinedMenuBarSegmentBackgroundProgresses, to: state.segmentBackgroundProgresses)
-        setIfChanged(\.combinedMenuBarSegmentParticipationStatuses, to: state.segmentParticipationStatuses)
-        setIfChanged(\.combinedMenuBarSegmentTextureStatuses, to: state.segmentTextureStatuses)
-        setIfChanged(\.combinedMenuBarSegmentAccessorySymbolNames, to: state.segmentAccessorySymbolNames)
-        setIfChanged(\.combinedMenuBarFootballDisplay, to: state.footballDisplay)
-        setIfChanged(\.combinedMenuBarFootballTrailingText, to: state.footballTrailingText)
-        setIfChanged(\.combinedMenuBarFootballStatusText, to: state.footballStatusText)
-        setColorIfChanged(\.combinedMenuBarFootballStatusColor, to: state.footballStatusColor)
-        setIfChanged(\.combinedMenuBarFootballGoalHighlightSide, to: state.footballGoalHighlightSide)
-        setIfChanged(\.combinedMenuBarFootballGoalHighlightTextOpacity, to: state.footballGoalHighlightTextOpacity)
-        setMenuBarAlertAnimationEnabled(shouldAnimateAlert)
-
-        var publishedState = state
-        publishedState.alertTextOpacity = combinedMenuBarAlertTextOpacity
-        menuBarPresentationModel.apply(publishedState)
+        menuBarPresentationModel.apply(next)
+        setMenuBarAlertAnimationEnabled(animate)
     }
 
     nonisolated static let alertBlinkPeriod: TimeInterval = 2
@@ -86,14 +45,7 @@ extension CalendarMonitor {
     }
 
     nonisolated static func shouldAlertForItem(_ item: UpcomingItem, now: Date, leadSeconds: TimeInterval) -> Bool {
-        guard !item.isDateOnlyReminder else { return false }
-
-        let remaining = item.date.timeIntervalSince(now)
-        if remaining > 0 && remaining <= leadSeconds {
-            return true
-        }
-
-        return shouldShowTimedEventNowState(for: item, now: now)
+        AlertPolicy.isDue(item, now: now, lead: leadSeconds)
     }
 
     nonisolated static func shouldBlinkForItem(_ item: UpcomingItem, now: Date, settings: AppSettings) -> Bool {
@@ -102,8 +54,6 @@ extension CalendarMonitor {
     }
 
     nonisolated static func shouldAlertForItem(_ item: UpcomingItem, now: Date, settings: AppSettings) -> Bool {
-        guard AstronomyMoment(eventTitle: item.title) == nil else { return false }
-
         let leadSeconds = TimeInterval(max(1, settings.alertLeadMinutes) * 60)
         return shouldAlertForItem(item, now: now, leadSeconds: leadSeconds)
     }
@@ -129,34 +79,24 @@ extension CalendarMonitor {
     }
 
     func evaluateAlert(now: Date, settings: AppSettings) {
-        guard let candidate = upcomingItems.first(where: {
-            Self.shouldAlertForItem($0, now: now, settings: settings)
-        }) else {
-            setIfChanged(\.activeAlertItem, to: nil)
-            return
+        for (key, expiresAt) in alertCacheExpirations where expiresAt <= now {
+            alreadyNotified.remove(key)
+            silencedAlertKeys.remove(key)
+            alertCacheExpirations.removeValue(forKey: key)
         }
-
-        if silencedAlertKeys.contains(candidate.notificationKey) {
-            setIfChanged(\.activeAlertItem, to: nil)
-            return
+        let result = AlertPolicy.evaluate(
+            upcomingItems, now: now, lead: TimeInterval(max(1, settings.alertLeadMinutes) * 60),
+            silenced: silencedAlertKeys, notified: &alreadyNotified
+        )
+        for item in upcomingItems where alreadyNotified.contains(item.notificationKey) || silencedAlertKeys.contains(item.notificationKey) {
+            alertCacheExpirations[item.notificationKey] = item.date.addingTimeInterval(AlertPolicy.startGracePeriod)
         }
-
-        setIfChanged(\.activeAlertItem, to: candidate)
-
-        if candidate.date > now, !alreadyNotified.contains(candidate.notificationKey) {
-            alreadyNotified.insert(candidate.notificationKey)
-            triggerLocalBeep()
-        }
+        setIfChanged(\.activeAlertItem, to: result.active)
+        if result.playSound { triggerLocalBeep() }
     }
 
     func triggerLocalBeep() {
         AlertCalendarSoundPlayer.beep()
-    }
-
-    func pruneAlertCaches(using items: [UpcomingItem]) {
-        let validKeys = Set(items.map(\.notificationKey))
-        alreadyNotified.formIntersection(validKeys)
-        silencedAlertKeys.formIntersection(validKeys)
     }
 
     func updateMenuBarState(now: Date, settings: AppSettings) {
@@ -172,8 +112,8 @@ extension CalendarMonitor {
             rotationInterval: TimeInterval(max(5, settings.concurrentEventRotationSeconds)),
             rotationState: &pinnedFootballMenuBarRotationState
         )
-        let previewItems = displayedItemsForMenuBar(now: now, settings: settings)
         let menuBarQueue = unifiedMenuBarQueue(now: now, settings: settings)
+        let previewItems = displayedItemsForMenuBar(in: menuBarQueue, now: now, settings: settings)
         let queueMatchIDs = Set(menuBarQueue.compactMap { $0.footballMatch?.id } + pinnedScores.map(\.id))
         activeFootballGoalHighlight = Self.updatedFootballGoalHighlight(
             activeFootballGoalHighlight,
@@ -280,37 +220,6 @@ extension CalendarMonitor {
             )
         }
 
-        let nextEvent = rotatingTimedItem(now: now, settings: settings)
-        let nextReminder = rotatingReminderItem(now: now, settings: settings)
-
-        setColorIfChanged(\.eventsMenuBarColor, to: nextEvent?.calendarColor.nsColor ?? .systemGray)
-        setColorIfChanged(\.remindersMenuBarColor, to: nextReminder?.calendarColor.nsColor ?? .systemGray)
-
-        setIfChanged(\.eventsMenuBarLabel, to: menuLabel(
-            for: nextEvent,
-            now: now,
-            simplified: settings.useSimplifiedCountdown,
-            activeEventDisplayMode: settings.activeEventDisplayMode,
-            useEventTitleEllipsis: settings.useEventTitleEllipsis,
-            eventTitleMaxCharacters: settings.eventTitleMaxCharacters,
-            titlePresentation: nextEvent.map {
-                eventTitlePresentation(for: $0, settings: settings)
-            },
-            fallback: L10n.text("No events")
-        ))
-
-        setIfChanged(\.remindersMenuBarLabel, to: menuLabel(
-            for: nextReminder,
-            now: now,
-            simplified: settings.useSimplifiedCountdown,
-            activeEventDisplayMode: settings.activeEventDisplayMode,
-            useEventTitleEllipsis: settings.useEventTitleEllipsis,
-            eventTitleMaxCharacters: settings.eventTitleMaxCharacters,
-            titlePresentation: nextReminder.map {
-                eventTitlePresentation(for: $0, settings: settings)
-            },
-            fallback: L10n.text("No reminders")
-        ))
     }
 
     func applyMenuBarLoadingState() {

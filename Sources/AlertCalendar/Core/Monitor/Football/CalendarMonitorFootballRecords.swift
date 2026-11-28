@@ -384,14 +384,9 @@ extension CalendarMonitor {
     func resolvedFootballTargetCalendar() -> EKCalendar? {
         let writableCalendars = footballTargetCalendars()
 
-        guard !writableCalendars.isEmpty else {
-            defaults.removeObject(forKey: DefaultsKeys.footballTargetCalendarID)
-            return nil
-        }
-
-        if let storedID = defaults.string(forKey: DefaultsKeys.footballTargetCalendarID),
-           let stored = writableCalendars.first(where: { $0.calendarIdentifier == storedID }) {
-            return stored
+        guard !writableCalendars.isEmpty else { return nil }
+        if let storedID = defaults.string(forKey: DefaultsKeys.footballTargetCalendarID), !storedID.isEmpty {
+            return writableCalendars.first { $0.calendarIdentifier == storedID }
         }
 
         let selectedIDs = selectedCalendarIDs(for: .event)

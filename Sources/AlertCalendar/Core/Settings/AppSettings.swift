@@ -2,9 +2,7 @@ import Foundation
 
 struct AppSettings: Equatable {
     var language: AppLanguage = .english
-    var includeEvents: Bool
-    var includeAllDayEvents: Bool
-    var includeReminders: Bool
+    var calendars: CalendarSettings
     var includeAstronomy: Bool
     var includeSunriseSunset: Bool
     var includeSolarNoonMidnight: Bool
@@ -14,9 +12,6 @@ struct AppSettings: Equatable {
     var astronomyColorID: String
     var astronomyLatitude: Double
     var astronomyLongitude: Double
-    var selectedEventCalendarIDs: Set<String>
-    var selectedReminderCalendarIDs: Set<String>
-    var calendarAlertRules: [CalendarAlertRule]
     var lookAheadHours: Int
     var contextualPreviewLeadMinutes: Int
     var menuBarRotationWindowMinutes: Int
@@ -85,9 +80,7 @@ struct AppSettings: Equatable {
     }
 
     static let defaults = AppSettings(
-        includeEvents: true,
-        includeAllDayEvents: true,
-        includeReminders: true,
+        calendars: CalendarSettings(),
         includeAstronomy: true,
         includeSunriseSunset: true,
         includeSolarNoonMidnight: true,
@@ -97,9 +90,6 @@ struct AppSettings: Equatable {
         astronomyColorID: "blue",
         astronomyLatitude: 18.4655,
         astronomyLongitude: -66.1057,
-        selectedEventCalendarIDs: [],
-        selectedReminderCalendarIDs: [],
-        calendarAlertRules: [],
         lookAheadHours: AppSettingsRules.defaultDropdownWindowHours,
         contextualPreviewLeadMinutes: 120,
         menuBarRotationWindowMinutes: 60,
