@@ -19,6 +19,24 @@ final class CalendarMonitorRefreshCoordinatorTests: XCTestCase {
         )
     }
 
+    func testCancellationReleasesPendingWaitersAndAllowsAFreshRequest() async {
+        let coordinator = CalendarMonitorRefreshCoordinator()
+        let cancelled = coordinator.enqueue(reason: .manual, now: Date.init, publishDiagnostics: { _ in }, refresh: { _ in
+            XCTFail("Cancelled request ran")
+            return .init()
+        })
+        coordinator.task?.cancel()
+        await coordinator.waitForRequest(cancelled)
+        await coordinator.waitForCurrentTask()
+        var completed = false
+        let next = coordinator.enqueue(reason: .calendarSync, now: Date.init, publishDiagnostics: { _ in }, refresh: { _ in
+            completed = true
+            return .init()
+        })
+        await coordinator.waitForRequest(next)
+        XCTAssertTrue(completed)
+    }
+
     func testEnqueuePublishesPendingAndCompletedDiagnostics() async {
         let coordinator = CalendarMonitorRefreshCoordinator()
         var diagnostics: [CalendarMonitorRefreshDiagnostics] = []

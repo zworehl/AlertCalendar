@@ -12,10 +12,13 @@ extension CalendarMonitor {
     ) {
         guard hasEventsAccess else { return }
 
-        let enabledRules = CalendarAlertRule.normalized(settings.calendarAlertRules)
-            .filter { $0.isEnabled && settings.selectedEventCalendarIDs.contains($0.calendarID) }
+        let enabledRules = CalendarAlertRule.normalized(settings.calendars.calendarAlertRules)
+            .filter { $0.isEnabled && settings.calendars.selectedEventCalendarIDs.contains($0.calendarID) }
+        updateCalendarAlertSyncScope(Set(enabledRules.map(\.calendarID)))
         guard !enabledRules.isEmpty else {
-            cancelCompleteCalendarAlertRuleSync(clearStoredFingerprint: true)
+            cancelCompleteCalendarAlertRuleSync()
+            calendarAlertRuleStatus = nil
+            Task { await DataRefreshHealth.shared.record(source: "calendar.alert-sync", title: L10n.text("Calendar"), error: nil) }
             return
         }
 
@@ -28,7 +31,11 @@ extension CalendarMonitor {
                 && calendar.type != .subscription
                 && calendar.type != .birthday
         }
-        guard !calendars.isEmpty else { return }
+        guard !calendars.isEmpty else {
+            cancelCompleteCalendarAlertRuleSync()
+            calendarAlertRuleStatus = .waiting
+            return
+        }
 
         let incrementalWindow = CalendarAlertRuleScanWindow(
             start: now.addingTimeInterval(-60),
@@ -46,12 +53,7 @@ extension CalendarMonitor {
             processedEventKeys: &processedEventKeys
         )
         publishCalendarAlertRuleResult(result)
-        scheduleCompleteCalendarAlertRuleSync(
-            enabledRules: enabledRules,
-            rulesByCalendarID: rulesByCalendarID,
-            calendars: calendars,
-            force: false
-        )
+        scheduleCompleteCalendarAlertRuleSync(rules: enabledRules, writable: calendars)
     }
 
     func applyCalendarAlertRules(
@@ -66,7 +68,7 @@ extension CalendarMonitor {
             calendarIDs.contains($0.calendarIdentifier) && $0.allowsContentModifications
         }
         guard !currentCalendars.isEmpty else {
-            return CalendarAlertRuleApplicationResult(failureCount: 1)
+            return CalendarAlertRuleApplicationResult(failureCount: 1, sourceUnavailable: true)
         }
         let predicate = eventStore.predicateForEvents(
             withStart: window.start, end: window.end, calendars: currentCalendars
@@ -110,13 +112,10 @@ extension CalendarMonitor {
     }
 
     func publishCalendarAlertRuleResult(_ result: CalendarAlertRuleApplicationResult) {
-        if result.commitFailed {
-            calendarAlertRuleStatusDescription = "Could not commit calendar alert changes."
-        } else if result.failureCount > 0 {
-            calendarAlertRuleStatusDescription =
-                "Updated \(result.updatedCount) event(s); \(result.failureCount) could not be changed."
+        if !result.succeeded {
+            calendarAlertRuleStatus = .failed
         } else if result.updatedCount > 0 {
-            calendarAlertRuleStatusDescription = "Updated alerts on \(result.updatedCount) event(s)."
+            calendarAlertRuleStatus = .updated(result.updatedCount)
             CalendarMonitorLog.alerts.info(
                 "Applied calendar alert rules to \(result.updatedCount, privacy: .public) event(s)"
             )
@@ -227,7 +226,7 @@ extension CalendarMonitor {
     }
 
     nonisolated static func maximumCalendarAlarmCount(for calendar: EKCalendar) -> Int? {
-        calendar.source.sourceType == .exchange ? 1 : nil
+        calendar.source?.sourceType == .exchange ? 1 : nil
     }
 
     nonisolated static func calendarAlarmsAreEquivalent(

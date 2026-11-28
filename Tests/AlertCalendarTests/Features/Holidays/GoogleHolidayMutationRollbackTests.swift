@@ -11,11 +11,11 @@ final class GoogleHolidayMutationRollbackTests: XCTestCase {
         first.title = "first holiday"
         let second = EKEvent(eventStore: eventStore)
         second.title = "failing holiday"
-        try CalendarMonitor.withGoogleHolidayRollback({ try store.save(first, span: .thisEvent, commit: false) }, rollback: { store.reset() })
-        store.failSave = true
-        XCTAssertThrowsError(try CalendarMonitor.withGoogleHolidayRollback({
-            try store.save(second, span: .thisEvent, commit: false)
-        }, rollback: { store.reset() }))
+        XCTAssertThrowsError(try CalendarMutationCoordinator(store: store).perform { batch in
+            try batch.save(first)
+            store.failSave = true
+            try batch.save(second)
+        })
         store.failSave = false
         let alert = EKEvent(eventStore: eventStore)
         alert.title = "calendar alert"
@@ -30,9 +30,8 @@ final class GoogleHolidayMutationRollbackTests: XCTestCase {
         let eventStore = EKEventStore()
         let holiday = EKEvent(eventStore: eventStore)
         holiday.title = "holiday"
-        try store.save(holiday, span: .thisEvent, commit: false)
         store.failCommit = true
-        XCTAssertThrowsError(try CalendarMonitor.withGoogleHolidayRollback({ try store.commit() }, rollback: { store.reset() }))
+        XCTAssertThrowsError(try CalendarMutationCoordinator(store: store).perform { try $0.save(holiday) })
         store.failCommit = false
         let next = EKEvent(eventStore: eventStore)
         next.title = "next writer"

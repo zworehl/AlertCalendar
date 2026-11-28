@@ -70,7 +70,7 @@ extension CalendarMonitor {
                     && $0.footballMatch == nil
                     && !isBirthdayItem($0)
                     && EventBirthdayTitle.parse($0.title) == nil
-                    && AstronomyMoment(eventTitle: $0.title) == nil
+                    && $0.astronomyMoment == nil
             }
             .sorted { left, right in
                 if left.isAllDay != right.isAllDay {
@@ -261,7 +261,7 @@ extension CalendarMonitor {
             rewrittenTitle: rewrittenEventTitlesByItemKey[item.notificationKey],
             maximumCharacters: settings.eventTitleMaxCharacters,
             isEnabled: settings.useEventTitleEllipsis && item.footballMatch == nil
-                && AstronomyMoment(eventTitle: item.title) == nil,
+                && item.astronomyMoment == nil,
             isBirthday: isBirthdayItem(item),
             usesModelRewrite: settings.rewriteEventTitlesWithAppleIntelligence,
             otherBirthdayNames: (allDayEventItems + upcomingItems)

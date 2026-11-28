@@ -195,18 +195,18 @@ extension SettingsView {
     func calendarColumnsView(mode: SettingsCalendarColumnsView.Mode) -> some View {
         SettingsCalendarColumnsView(
             mode: mode,
-            includeEvents: draft.includeEvents,
-            includeAllDayEvents: draft.includeAllDayEvents,
-            includeReminders: draft.includeReminders,
+            includeEvents: draft.calendars.includeEvents,
+            includeAllDayEvents: draft.calendars.includeAllDayEvents,
+            includeReminders: draft.calendars.includeReminders,
             availableEventCalendars: availableEventCalendars,
             availableReminderCalendars: availableReminderCalendars,
             installedMeetingBrowsers: installedMeetingBrowsers,
             meetingBrowserProfilesByBrowser: meetingBrowserProfilesByBrowser,
             meetingBrowserProfileIssuesByBrowser: meetingBrowserProfileIssuesByBrowser,
             onSelectionChanged: {},
-            selectedEventCalendarIDs: $draft.selectedEventCalendarIDs,
-            selectedReminderCalendarIDs: $draft.selectedReminderCalendarIDs,
-            calendarAlertRules: $draft.calendarAlertRules,
+            selectedEventCalendarIDs: $draft.calendars.selectedEventCalendarIDs,
+            selectedReminderCalendarIDs: $draft.calendars.selectedReminderCalendarIDs,
+            calendarAlertRules: $draft.calendars.calendarAlertRules,
             meetingBrowserRouting: $draft.meetingBrowserRouting
         )
         .frame(maxWidth: .infinity, alignment: .topLeading)
@@ -233,9 +233,9 @@ extension SettingsView {
             title: L10n.text("Visible Content"),
             helpText: L10n.text("Choose the broad item types Alert Calendar can show before selecting individual calendars.")
         ) {
-            Toggle(L10n.text("Calendar Events"), isOn: $draft.includeEvents)
-            Toggle(L10n.text("All-day Events"), isOn: $draft.includeAllDayEvents)
-            Toggle(L10n.text("Reminders"), isOn: $draft.includeReminders)
+            Toggle(L10n.text("Calendar Events"), isOn: $draft.calendars.includeEvents)
+            Toggle(L10n.text("All-day Events"), isOn: $draft.calendars.includeAllDayEvents)
+            Toggle(L10n.text("Reminders"), isOn: $draft.calendars.includeReminders)
         }
         .settingsPanelSurface()
     }

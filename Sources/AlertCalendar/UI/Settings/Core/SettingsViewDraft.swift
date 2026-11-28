@@ -60,7 +60,7 @@ extension SettingsView {
         availableEventCalendars = monitor.availableEventCalendars
         availableReminderCalendars = monitor.availableReminderCalendars
         calendarAccessDescription = monitor.calendarAccessDescription
-        calendarAlertRuleStatusDescription = monitor.calendarAlertRuleStatusDescription
+        calendarAlertRuleStatus = monitor.calendarAlertRuleStatus
         astronomyLocationStatus = monitor.astronomyLocationStatus
         if runsLiveServices {
             eventAuthorizationStatus = SettingsPermissionKind.currentEventAuthorizationStatus()
@@ -270,7 +270,7 @@ extension SettingsView {
     }
 
     func preferredSlackMeetingCalendarID() -> String {
-        if let selectedCalendar = availableEventCalendars.first(where: { draft.selectedEventCalendarIDs.contains($0.id) }) {
+        if let selectedCalendar = availableEventCalendars.first(where: { draft.calendars.selectedEventCalendarIDs.contains($0.id) }) {
             return selectedCalendar.id
         }
         return availableEventCalendars.first?.id ?? ""
@@ -302,7 +302,9 @@ extension SettingsView {
 
     func syncSlackDraftSelectionIfNeeded() {
         let orderedConnectionIDs = slackConnections.map(\.id)
-        let orderedCalendarIDs = availableEventCalendars.map(\.id)
+        let availableIDs = availableEventCalendars.map(\.id)
+        let storedIDs = Set(monitor.currentSettings.slackStatusSyncRules.map(\.calendarID))
+        let orderedCalendarIDs = availableIDs + storedIDs.subtracting(availableIDs).sorted()
         let validConnectionIDs = Set(orderedConnectionIDs)
         let validCalendarIDs = Set(orderedCalendarIDs)
         let fallbackConnectionID = slackConnections.first?.id ?? ""

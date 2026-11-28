@@ -7,12 +7,12 @@ extension CalendarMonitor {
     @discardableResult
     func addFootballMatchToCalendar(_ match: FootballFixtureMatch) async -> Bool {
         guard hasEventsAccess else {
-            calendarAccessDescription = "Calendar access is required to add fixtures."
+            calendarAccessDescription = L10n.text("Calendar access is required to add fixtures.")
             return false
         }
 
         guard let calendar = resolvedFootballTargetCalendar() else {
-            calendarAccessDescription = "Choose a writable event calendar before adding fixtures."
+            calendarAccessDescription = L10n.text("Choose a writable event calendar before adding fixtures.")
             return false
         }
 
@@ -53,7 +53,7 @@ extension CalendarMonitor {
             return true
         } catch {
             reportFootballCalendarMutation(source: "football.calendar-add", error: error)
-            calendarAccessDescription = "Could not save the selected fixture."
+            calendarAccessDescription = L10n.text("Could not save the selected fixture.")
             return false
         }
     }
@@ -89,7 +89,7 @@ extension CalendarMonitor {
 
         let now = fixedSecondNow()
         guard let snapshot = trackedFootballEvents(now: now).first(where: { $0.reference == reference }) else {
-            calendarAccessDescription = "Could not find the selected fixture in Calendar."
+            calendarAccessDescription = L10n.text("Could not find the selected fixture in Calendar.")
             _ = openCalendarApplication()
             return
         }
@@ -111,14 +111,14 @@ extension CalendarMonitor {
                 return
             }
 
-            calendarAccessDescription = "Could not reveal the event directly in Calendar."
+            calendarAccessDescription = L10n.text("Could not reveal the event directly in Calendar.")
             _ = openCalendarApplication()
         }
     }
 
     func removeFootballMatchFromCalendar(_ match: FootballFixtureMatch) {
         guard hasEventsAccess else {
-            calendarAccessDescription = "Calendar access is required to remove fixtures."
+            calendarAccessDescription = L10n.text("Calendar access is required to remove fixtures.")
             return
         }
 
@@ -148,7 +148,7 @@ extension CalendarMonitor {
             reportFootballCalendarMutation(source: "football.calendar-removal", error: nil)
         } catch {
             reportFootballCalendarMutation(source: "football.calendar-removal", error: error)
-            calendarAccessDescription = "Could not remove the selected fixture."
+            calendarAccessDescription = L10n.text("Could not remove the selected fixture.")
         }
     }
 

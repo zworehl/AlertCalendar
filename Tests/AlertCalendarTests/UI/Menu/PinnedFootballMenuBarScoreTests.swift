@@ -1,3 +1,4 @@
+import AlertCalendarDomain
 import AppKit
 import XCTest
 @testable import AlertCalendar
@@ -53,14 +54,14 @@ final class PinnedFootballMenuBarScoreTests: AlertCalendarModelTestCase {
     func testLiveScoresRotateOnTheirOwnScheduleBesideEvents() {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let scores = [makePinnedScore(id: "first"), makePinnedScore(id: "second")]
-        var eventState = CalendarMonitor.resolvedMenuBarRotationState(
+        var eventState = MenuBarRotationState.resolve(
             for: ["meeting", "reminder"], now: now, rotationInterval: 30,
             previousState: .init(), allowMissingSelectedKeyHold: false
         )
-        var scoreState = CalendarMonitor.MenuBarRotationState()
+        var scoreState = MenuBarRotationState()
         XCTAssertEqual(select(scores, at: now.addingTimeInterval(10), state: &scoreState)?.id, "first")
 
-        eventState = CalendarMonitor.resolvedMenuBarRotationState(
+        eventState = MenuBarRotationState.resolve(
             for: ["meeting", "reminder"], now: now.addingTimeInterval(30), rotationInterval: 30,
             previousState: eventState, allowMissingSelectedKeyHold: false
         )
@@ -76,7 +77,7 @@ final class PinnedFootballMenuBarScoreTests: AlertCalendarModelTestCase {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let first = makePinnedScore(id: "first")
         let second = makePinnedScore(id: "second")
-        var state = CalendarMonitor.MenuBarRotationState()
+        var state = MenuBarRotationState()
         XCTAssertEqual(select([first, second], at: now, state: &state)?.display.homeScore, "0")
 
         let updatedFirst = makePinnedScore(id: "first", homeScore: "2")
@@ -95,7 +96,7 @@ final class PinnedFootballMenuBarScoreTests: AlertCalendarModelTestCase {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let first = makePinnedScore(id: "first")
         let second = makePinnedScore(id: "second")
-        var state = CalendarMonitor.MenuBarRotationState()
+        var state = MenuBarRotationState()
         XCTAssertEqual(select([first, second], at: now, state: &state)?.id, "first")
         XCTAssertEqual(select([second], at: now.addingTimeInterval(5), state: &state)?.id, "second")
         XCTAssertNil(select([], at: now.addingTimeInterval(10), state: &state))
@@ -107,7 +108,7 @@ final class PinnedFootballMenuBarScoreTests: AlertCalendarModelTestCase {
     func testHiddenMatchGoalWaitsForItsScoreRotationTurn() {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let scores = [makePinnedScore(id: "first"), makePinnedScore(id: "second", homeScore: "1")]
-        var state = CalendarMonitor.MenuBarRotationState()
+        var state = MenuBarRotationState()
         let first = select(scores, at: now, state: &state)
         let pending = CalendarMonitor.updatedFootballGoalHighlight(
             FootballGoalHighlight(matchID: "second", scoringSide: .home),
@@ -133,7 +134,7 @@ final class PinnedFootballMenuBarScoreTests: AlertCalendarModelTestCase {
     private func select(
         _ scores: [PinnedFootballMenuBarScore],
         at now: Date,
-        state: inout CalendarMonitor.MenuBarRotationState
+        state: inout MenuBarRotationState
     ) -> PinnedFootballMenuBarScore? {
         CalendarMonitor.rotatingPinnedFootballMenuBarScore(
             from: scores, now: now, rotationInterval: 30, rotationState: &state

@@ -46,6 +46,13 @@ struct ManagedGameSaleEventRecord: Codable, Equatable, Sendable {
     let eventIdentifier: String?
     let eventUID: String?
 
+    // Older versions also recorded matches they found in the user's calendar.
+    var createdByAlertCalendar: Bool? = true
+
+    func permitsAutomaticChanges(inDedicatedCalendar: Bool) -> Bool {
+        createdByAlertCalendar == true || inDedicatedCalendar
+    }
+
     var saleID: String { sale.id }
 }
 

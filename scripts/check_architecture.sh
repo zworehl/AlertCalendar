@@ -76,7 +76,8 @@ check_forbidden_usage_outside "Sources/AlertCalendar" "URLSession\\.shared" "Sou
 check_forbidden_usage_outside "Sources/AlertCalendar/UI/Settings" "title: \"Add To\"|Text\\(\"Add To\"\\)" "Sources/AlertCalendar/UI/Settings/Shared/SettingsLabeledControls.swift" "Settings Add To controls must use SettingsAddToCalendarPicker"
 check_forbidden_usage_outside "Sources/AlertCalendar/UI/Settings" "SettingsControlLabel\\(" "Sources/AlertCalendar/UI/Settings/Shared/SettingsLabeledControls.swift" "Settings labels must be composed through shared labeled controls"
 
-check_file_length "Sources/AlertCalendar" 500 "source files must stay at or below 500 lines"
+check_forbidden_imports "Sources/AlertCalendarDomain" "AppKit|SwiftUI|EventKit|CoreLocation|MapKit|Contacts" "AlertCalendarDomain must stay platform free"
+check_file_length "Sources" 500 "source files must stay at or below 500 lines"
 check_file_length "Tests/AlertCalendarTests" 1000 "test files must stay at or below 1,000 lines"
 
 if (( failures > 0 )); then

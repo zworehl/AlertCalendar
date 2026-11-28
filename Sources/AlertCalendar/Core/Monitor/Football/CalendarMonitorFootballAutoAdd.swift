@@ -144,7 +144,7 @@ extension CalendarMonitor {
         )
         guard !eligibleMatches.isEmpty else { return }
         guard resolvedFootballTargetCalendar() != nil else {
-            calendarAccessDescription = "Choose a writable event calendar before auto-adding fixtures."
+            calendarAccessDescription = L10n.text("Choose a writable event calendar before auto-adding fixtures.")
             return
         }
 

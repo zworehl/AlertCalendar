@@ -59,6 +59,33 @@ final class GoogleHolidayFeedRecoveryTests: IntegrationHTTPTestCase {
         XCTAssertEqual(truncated.events, valid.events)
     }
 
+    func testCompleteEnvelopeWithMalformedEventKeepsValidatedCountryCache() async throws {
+        let log = IntegrationRequestLog()
+        let client = GoogleHolidayFeedClient(session: session { request in
+            var body = self.ics("CR")
+            if log.record("calls") > 1 {
+                body = body.replacingOccurrences(of: "END:VCALENDAR", with:
+                    "BEGIN:VEVENT\r\nUID:broken\r\nSUMMARY:Broken\r\nDTSTART:20270231\r\nEND:VEVENT\r\nEND:VCALENDAR")
+            }
+            return self.reply(request, body: body)
+        })
+        let valid = try await client.fetchHolidayLoadResult(countryIDs: ["CR"], now: now)
+        let partial = try await client.fetchHolidayLoadResult(countryIDs: ["CR"], now: now + 61, forceRefresh: true)
+        XCTAssertFalse(partial.isComplete)
+        XCTAssertEqual(partial.failedCountryIDs, ["CR"])
+        XCTAssertEqual(partial.events, valid.events)
+    }
+
+    func testCancelledTombstoneIsValidButMissingRequiredFieldsAreRejected() throws {
+        let prefix = "BEGIN:VCALENDAR\nBEGIN:VEVENT\n"
+        let suffix = "\nEND:VEVENT\nEND:VCALENDAR"
+        XCTAssertEqual(try GoogleHolidayICSParser.parse(text: prefix + "UID:x\nSTATUS:CANCELLED" + suffix, countryID: "CR"), [])
+        for invalid in ["DTSTART:20270101\nUID:x", "SUMMARY:A\nDTSTART:20270101",
+                        "SUMMARY:A\nUID:x\nDTSTART:20270101\nDTEND:20261231"] {
+            XCTAssertThrowsError(try GoogleHolidayICSParser.parse(text: prefix + invalid + suffix, countryID: "CR"))
+        }
+    }
+
     func testInvalid200DoesNotBecomeValidatedHolidayData() async throws {
         let client = GoogleHolidayFeedClient(session: session { request in self.reply(request, body: "not an ICS calendar") })
         let partial = try await client.fetchHolidayLoadResult(countryIDs: ["CR"], now: now)

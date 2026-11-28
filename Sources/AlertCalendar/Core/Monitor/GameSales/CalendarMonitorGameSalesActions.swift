@@ -5,35 +5,35 @@ extension CalendarMonitor {
     @discardableResult
     func addGameSaleToCalendar(_ sale: GameSaleEvent) async -> Bool {
         guard hasEventsAccess else {
-            calendarAccessDescription = "Calendar access is required to add game sales."
+            calendarAccessDescription = L10n.text("Calendar access is required to add game sales.")
             return false
         }
         guard sale.endDateExclusive > fixedSecondNow() else { return false }
         guard let targetCalendar = resolvedGameSaleTargetCalendar() else {
-            calendarAccessDescription = "Choose a writable event calendar before adding game sales."
+            calendarAccessDescription = L10n.text("Choose a writable event calendar before adding game sales.")
             return false
         }
 
         let now = fixedSecondNow()
-        if let existingSnapshot = gameSaleCalendarSnapshots(now: now).first(where: {
+        if gameSaleCalendarSnapshots(now: now).contains(where: {
             Self.gameSalesCalendarAssociationMatches($0.sale, sale)
         }) {
-            upsertManagedGameSaleEventRecord(for: existingSnapshot.event, sale: sale)
             removeDismissedGameSaleID(sale.id)
             refreshGameSaleTrackingSnapshot(now: now)
             return false
         }
 
-        if let existingRecord = managedGameSaleEventRecords.first(where: { $0.saleID == sale.id }),
-           let event = resolveManagedGameSaleEvent(for: existingRecord) {
+        if let existingRecord = managedGameSaleRecord(for: sale) {
+            guard let event = resolveManagedGameSaleEvent(for: existingRecord) else { return false }
             applyGameSale(sale, to: event, calendar: targetCalendar)
             do {
-                try eventStore.save(event, span: .thisEvent, commit: true)
+                try calendarMutations.perform { try $0.save(event) }
                 upsertManagedGameSaleEventRecord(for: event, sale: sale)
                 refreshGameSaleTrackingSnapshot(now: now)
                 return false
             } catch {
-                calendarAccessDescription = "Could not update the selected game sale."
+                reportGameSaleMutationFailure(error)
+                calendarAccessDescription = L10n.text("Could not update the selected game sale.")
                 return false
             }
         }
@@ -42,7 +42,7 @@ extension CalendarMonitor {
         applyGameSale(sale, to: event, calendar: targetCalendar)
 
         do {
-            try eventStore.save(event, span: .thisEvent, commit: true)
+            try calendarMutations.perform { try $0.save(event) }
             ensureGameSaleTargetCalendarIsSelected(targetCalendar.calendarIdentifier)
             upsertManagedGameSaleEventRecord(for: event, sale: sale)
             removeDismissedGameSaleID(sale.id)
@@ -50,14 +50,15 @@ extension CalendarMonitor {
             refreshNow(reason: .itemAction)
             return true
         } catch {
-            calendarAccessDescription = "Could not save the selected game sale."
+            reportGameSaleMutationFailure(error)
+            calendarAccessDescription = L10n.text("Could not save the selected game sale.")
             return false
         }
     }
 
     func removeGameSaleFromCalendar(_ sale: GameSaleEvent) {
         guard hasEventsAccess else {
-            calendarAccessDescription = "Calendar access is required to remove game sales."
+            calendarAccessDescription = L10n.text("Calendar access is required to remove game sales.")
             return
         }
         guard let record = managedGameSaleRecord(for: sale) else {
@@ -65,13 +66,13 @@ extension CalendarMonitor {
             return
         }
 
-        if let event = resolveManagedGameSaleEvent(for: record) {
-            do {
-                try eventStore.remove(event, span: .thisEvent, commit: true)
-            } catch {
-                calendarAccessDescription = "Could not remove the selected game sale."
-                return
-            }
+        guard let event = resolveManagedGameSaleEvent(for: record) else { return }
+        do {
+            try calendarMutations.perform { try $0.remove(event) }
+        } catch {
+            reportGameSaleMutationFailure(error)
+            calendarAccessDescription = L10n.text("Could not remove the selected game sale.")
+            return
         }
 
         persistManagedGameSaleEventRecords(
@@ -93,7 +94,7 @@ extension CalendarMonitor {
             ?? managedGameSaleRecord(for: sale).flatMap(resolveManagedGameSaleEvent(for:))
 
         guard let event else {
-            calendarAccessDescription = "Could not find the selected game sale in Calendar."
+            calendarAccessDescription = L10n.text("Could not find the selected game sale in Calendar.")
             _ = openCalendarApplication()
             return
         }
@@ -103,7 +104,7 @@ extension CalendarMonitor {
             if await revealCalendarEvent(event) { return }
             try? await Task.sleep(nanoseconds: 350_000_000)
             if await revealCalendarEvent(event) { return }
-            calendarAccessDescription = "Could not reveal the event directly in Calendar."
+            calendarAccessDescription = L10n.text("Could not reveal the event directly in Calendar.")
         }
     }
 

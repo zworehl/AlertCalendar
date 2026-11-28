@@ -18,34 +18,19 @@ extension CalendarMonitor {
 
     func applyManagedGameSaleAlertConfiguration() {
         guard hasEventsAccess else { return }
-        var updatedRecords: [ManagedGameSaleEventRecord] = []
-
-        for record in managedGameSaleEventRecords {
-            guard let event = resolveManagedGameSaleEvent(for: record) else { continue }
-            let previousAlarms = event.alarms ?? []
-            applyGameSaleAlertConfiguration(to: event)
-            guard event.alarms != previousAlarms else { continue }
-
-            do {
-                try eventStore.save(event, span: .thisEvent, commit: false)
-                updatedRecords.append(
-                    ManagedGameSaleEventRecord(
-                        sale: record.sale,
-                        calendarIdentifier: event.calendar?.calendarIdentifier ?? record.calendarIdentifier,
-                        eventIdentifier: event.eventIdentifier,
-                        eventUID: normalizedEventUID(for: event)
-                    )
-                )
-            } catch {
-                continue
+        do {
+            try calendarMutations.perform { batch in
+                for record in managedGameSaleEventRecords {
+                    guard let event = resolveManagedGameSaleEvent(for: record) else { continue }
+                    let previous = event.alarms ?? []
+                    applyGameSaleAlertConfiguration(to: event)
+                    if !Self.calendarAlarmsAreEquivalent(previous, event.alarms ?? []) {
+                        try batch.save(event)
+                    }
+                }
             }
+        } catch {
+            reportGameSaleMutationFailure(error)
         }
-
-        guard !updatedRecords.isEmpty else { return }
-        try? eventStore.commit()
-        let updatedByID = Dictionary(uniqueKeysWithValues: updatedRecords.map { ($0.saleID, $0) })
-        persistManagedGameSaleEventRecords(
-            managedGameSaleEventRecords.map { updatedByID[$0.saleID] ?? $0 }
-        )
     }
 }

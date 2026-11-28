@@ -8,7 +8,7 @@ final class CalendarAlertFullSyncCoordinatorTests: XCTestCase {
 
     func testPerEventFailureCheckpointsOtherWindowsAndRetriesOnlyFailedWindowAfterRelaunch() async {
         let defaults = makeDefaults()
-        let first = CalendarAlertFullSyncCoordinator(defaults: defaults)
+        let first = CalendarAlertFullSyncCoordinator(defaults: defaults, calendarID: "work")
         var attempted: [Int] = []
         let initial = await first.run(fingerprint: "rules", windowCount: 3, now: { now }) { index in
             attempted.append(index)
@@ -21,7 +21,7 @@ final class CalendarAlertFullSyncCoordinatorTests: XCTestCase {
         XCTAssertEqual(first.checkpoint(fingerprint: "rules", windowCount: 3).completedWindows, [0, 2])
         XCTAssertEqual(initial.nextRetryAt, now.addingTimeInterval(60))
 
-        let restored = CalendarAlertFullSyncCoordinator(defaults: defaults)
+        let restored = CalendarAlertFullSyncCoordinator(defaults: defaults, calendarID: "work")
         attempted = []
         let recovered = await restored.run(fingerprint: "rules", windowCount: 3, now: { now.addingTimeInterval(60) }) {
             attempted.append($0)
@@ -30,11 +30,11 @@ final class CalendarAlertFullSyncCoordinatorTests: XCTestCase {
         XCTAssertEqual(attempted, [1])
         XCTAssertTrue(recovered.isComplete)
         XCTAssertTrue(restored.isComplete(fingerprint: "rules"))
-        XCTAssertNil(defaults.data(forKey: CalendarAlertFullSyncCoordinator.checkpointKey))
+        XCTAssertNil(defaults.data(forKey: first.checkpointStorageKey))
     }
 
     func testCommitFailureStopsPassWithoutCompletingFailedOrUnvisitedWindows() async {
-        let coordinator = CalendarAlertFullSyncCoordinator(defaults: makeDefaults())
+        let coordinator = CalendarAlertFullSyncCoordinator(defaults: makeDefaults(), calendarID: "work")
         var attempted: [Int] = []
         let initial = await coordinator.run(fingerprint: "rules", windowCount: 3, now: { now }) { index in
             attempted.append(index)
@@ -53,7 +53,7 @@ final class CalendarAlertFullSyncCoordinatorTests: XCTestCase {
     }
 
     func testRetryBackoffIsRespectedAndCappedAtOneHour() async {
-        let coordinator = CalendarAlertFullSyncCoordinator(defaults: makeDefaults())
+        let coordinator = CalendarAlertFullSyncCoordinator(defaults: makeDefaults(), calendarID: "work")
         var time = now
         var requests = 0
         for expectedDelay in [60.0, 120, 240, 480, 960, 1_920, 3_600, 3_600] {
@@ -74,7 +74,7 @@ final class CalendarAlertFullSyncCoordinatorTests: XCTestCase {
 
     func testCancellationRetainsCompletedWindowWithoutSettingSuccessMarker() async {
         let defaults = makeDefaults()
-        let coordinator = CalendarAlertFullSyncCoordinator(defaults: defaults)
+        let coordinator = CalendarAlertFullSyncCoordinator(defaults: defaults, calendarID: "work")
         let task = Task {
             await coordinator.run(
                 fingerprint: "rules", windowCount: 3, now: { self.now },
@@ -98,7 +98,7 @@ final class CalendarAlertFullSyncCoordinatorTests: XCTestCase {
     }
 
     func testPartiallyAppliedNewConfigurationInvalidatesPreviousSuccessWhenReverted() async {
-        let coordinator = CalendarAlertFullSyncCoordinator(defaults: makeDefaults())
+        let coordinator = CalendarAlertFullSyncCoordinator(defaults: makeDefaults(), calendarID: "work")
         _ = await coordinator.run(fingerprint: "old", windowCount: 2, now: { now }) { _ in .init() }
         XCTAssertTrue(coordinator.isComplete(fingerprint: "old"))
         _ = await coordinator.run(fingerprint: "new", windowCount: 2, now: { now }) { index in
@@ -111,6 +111,35 @@ final class CalendarAlertFullSyncCoordinatorTests: XCTestCase {
             return .init()
         }
         XCTAssertEqual(attempted, [0, 1])
+    }
+
+    func testPriorityOrderAndCalendarIsolationAcrossRelaunch() async {
+        let defaults = makeDefaults()
+        let work = CalendarAlertFullSyncCoordinator(defaults: defaults, calendarID: "work")
+        let home = CalendarAlertFullSyncCoordinator(defaults: defaults, calendarID: "home")
+        var attempted: [Int] = []
+        let partial = await work.run(fingerprint: "rules", windowCount: 3, now: { now }, windowOrder: [2, 1, 0]) {
+            attempted.append($0)
+            return $0 == 1 ? .init(sourceUnavailable: true) : .init()
+        }
+        XCTAssertEqual(attempted, [2, 1])
+        XCTAssertFalse(partial.isComplete)
+        XCTAssertEqual(work.checkpoint(fingerprint: "rules", windowCount: 3).completedWindows, [2])
+        _ = await home.run(fingerprint: "rules", windowCount: 3, now: { now }) { _ in .init() }
+        XCTAssertTrue(home.isComplete(fingerprint: "rules"))
+        XCTAssertFalse(work.isComplete(fingerprint: "rules"))
+        XCTAssertFalse(work.hasPendingRetry(now: now))
+        XCTAssertTrue(work.hasPendingRetry(now: now + 60))
+        work.deferPendingRetry(now: now + 60)
+        XCTAssertFalse(work.isRetryDue(fingerprint: "rules", windowCount: 3, now: now + 61))
+        let obsolete = await work.run(fingerprint: "new", windowCount: 3, now: { now }, isCurrent: { false }) { _ in
+            XCTFail("An obsolete rule must never stage an EventKit write")
+            return .init()
+        }
+        XCTAssertTrue(obsolete.isCancelled)
+        work.clearProgress(includeCompletion: true)
+        XCTAssertNil(defaults.object(forKey: work.checkpointStorageKey))
+        XCTAssertTrue(home.isComplete(fingerprint: "rules"))
     }
 
     private func makeDefaults() -> UserDefaults {

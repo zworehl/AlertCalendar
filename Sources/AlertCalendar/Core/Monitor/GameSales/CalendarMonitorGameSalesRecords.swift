@@ -49,8 +49,12 @@ extension CalendarMonitor {
     }
 
     func resolveManagedGameSaleEvent(for record: ManagedGameSaleEventRecord) -> EKEvent? {
+        guard let original = eventStore.calendar(withIdentifier: record.calendarIdentifier),
+              record.permitsAutomaticChanges(inDedicatedCalendar: Self.isDedicatedGameSalesCalendarTitle(original.title))
+        else { return nil }
         if let eventIdentifier = record.eventIdentifier,
-           let event = eventStore.calendarItem(withIdentifier: eventIdentifier) as? EKEvent {
+           let event = eventStore.calendarItem(withIdentifier: eventIdentifier) as? EKEvent,
+           event.calendar?.calendarIdentifier == record.calendarIdentifier {
             return event
         }
 
@@ -59,28 +63,24 @@ extension CalendarMonitor {
             ?? record.sale.startDate.addingTimeInterval(-2 * 86_400)
         let searchEnd = calendar.date(byAdding: .day, value: 2, to: record.sale.endDateExclusive)
             ?? record.sale.endDateExclusive.addingTimeInterval(2 * 86_400)
-        let targetCalendars = eventStore.calendars(for: .event).filter {
-            $0.calendarIdentifier == record.calendarIdentifier
-        }
-
         if let eventUID = record.eventUID {
-            let globalPredicate = eventStore.predicateForEvents(
+            let predicate = eventStore.predicateForEvents(
                 withStart: searchStart,
                 end: searchEnd,
-                calendars: nil
+                calendars: [original]
             )
-            if let event = eventStore.events(matching: globalPredicate).first(where: {
+            if let event = eventStore.events(matching: predicate).first(where: {
                 normalizedEventUID(for: $0) == eventUID
             }) {
                 return event
             }
         }
 
-        guard !targetCalendars.isEmpty else { return nil }
+        guard record.eventIdentifier == nil, record.eventUID == nil else { return nil }
         let originalCalendarPredicate = eventStore.predicateForEvents(
             withStart: searchStart,
             end: searchEnd,
-            calendars: targetCalendars
+            calendars: [original]
         )
         return eventStore.events(matching: originalCalendarPredicate).first { event in
             guard let snapshot = gameSaleSnapshot(for: event) else { return false }
@@ -174,7 +174,7 @@ extension CalendarMonitor {
                 continue
             }
 
-            guard healedRecords.contains(where: { record in
+            guard let index = healedRecords.firstIndex(where: { record in
                 gameSaleRecord(record, identifies: matchingSnapshot)
             }), let calendarIdentifier = matchingSnapshot.event.calendar?.calendarIdentifier else {
                 presenceByID[sale.id] = .external
@@ -185,14 +185,10 @@ extension CalendarMonitor {
                 sale: sale,
                 calendarIdentifier: calendarIdentifier,
                 eventIdentifier: matchingSnapshot.event.eventIdentifier,
-                eventUID: normalizedEventUID(for: matchingSnapshot.event)
+                eventUID: normalizedEventUID(for: matchingSnapshot.event),
+                createdByAlertCalendar: healedRecords[index].createdByAlertCalendar
             )
-            for index in healedRecords.indices where Self.gameSalesCalendarAssociationMatches(
-                healedRecords[index].sale,
-                sale
-            ) {
-                healedRecords[index] = healedRecord
-            }
+            healedRecords[index] = healedRecord
             presenceByID[sale.id] = .managed
         }
 
@@ -206,6 +202,9 @@ extension CalendarMonitor {
         identifies snapshot: GameSaleCalendarSnapshot
     ) -> Bool {
         let event = snapshot.event
+        guard let calendar = event.calendar, record.calendarIdentifier == calendar.calendarIdentifier,
+              record.permitsAutomaticChanges(inDedicatedCalendar: Self.isDedicatedGameSalesCalendarTitle(calendar.title))
+        else { return false }
         if let eventUID = normalizedEventUID(for: event),
            let recordUID = AlertCalendarString.trimmedNonEmpty(record.eventUID),
            recordUID == eventUID {
@@ -216,7 +215,8 @@ extension CalendarMonitor {
            recordIdentifier == eventIdentifier {
             return true
         }
-        return record.calendarIdentifier == event.calendar?.calendarIdentifier
+        return record.eventIdentifier == nil && record.eventUID == nil
+            && record.calendarIdentifier == event.calendar?.calendarIdentifier
             && Self.gameSalesCalendarAssociationMatches(record.sale, snapshot.sale)
     }
 

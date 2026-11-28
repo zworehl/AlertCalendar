@@ -3,8 +3,8 @@ import EventKit
 import Foundation
 
 extension CalendarMonitor {
-    func isTimedItemDisplayableInMenuBar(_ item: UpcomingItem, now: Date) -> Bool {
-        guard !item.isAllDay, !item.isDateOnlyReminder else { return false }
+    func isUpcomingItemDisplayableInMenuBar(_ item: UpcomingItem, now: Date) -> Bool {
+        guard !item.isAllDay else { return false }
 
         if let endDate = item.endDate {
             return endDate > now
@@ -41,7 +41,7 @@ extension CalendarMonitor {
         if item.kind == .event, item.isAllDay {
             return .allDay(item.calendarColor)
         }
-        if let moment = AstronomyMoment(eventTitle: item.title) {
+        if let moment = item.astronomyMoment {
             return moment.menuMarkerStyle
         }
         return .color(item.calendarColor)
@@ -233,7 +233,7 @@ extension CalendarMonitor {
     }
 
     func color(from calendar: EKCalendar) -> AlertCalendarColor {
-        if let converted = NSColor(cgColor: calendar.cgColor) {
+        if let color = calendar.cgColor, let converted = NSColor(cgColor: color) {
             return AlertCalendarColor(nsColor: converted)
         }
         return .systemBlue

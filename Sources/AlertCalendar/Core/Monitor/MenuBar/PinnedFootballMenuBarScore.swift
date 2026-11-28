@@ -1,3 +1,4 @@
+import AlertCalendarDomain
 import Foundation
 
 struct PinnedFootballMenuBarScore: Equatable, Identifiable {
@@ -17,7 +18,7 @@ extension CalendarMonitor {
         rotationInterval: TimeInterval,
         rotationState: inout MenuBarRotationState
     ) -> PinnedFootballMenuBarScore? {
-        rotationState = resolvedMenuBarRotationState(
+        rotationState = MenuBarRotationState.resolve(
             for: scores.map(\.id),
             now: now,
             rotationInterval: rotationInterval,

@@ -343,7 +343,10 @@ struct ManagedFootballFixtureReference: Hashable {
             return nil
         }
 
-        let values = Dictionary(uniqueKeysWithValues: (components.queryItems ?? []).map { ($0.name, $0.value ?? "") })
+        var values: [String: String] = [:]
+        for item in components.queryItems ?? [] where item.name == "matchID" || item.name == "competition" {
+            guard values.updateValue(item.value ?? "", forKey: item.name) == nil else { return nil }
+        }
         guard let matchID = values["matchID"]?.trimmingCharacters(in: .whitespacesAndNewlines),
               !matchID.isEmpty,
               let competitionSlug = values["competition"]?.trimmingCharacters(in: .whitespacesAndNewlines),

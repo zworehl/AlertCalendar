@@ -72,7 +72,7 @@ final class CalendarAlertRulesTests: XCTestCase {
         let store = AppSettingsStore(defaults: defaults)
         store.registerDefaults()
         var settings = store.load()
-        settings.calendarAlertRules = [
+        settings.calendars.calendarAlertRules = [
             CalendarAlertRule(
                 calendarID: "work",
                 scope: .allEvents,
@@ -87,7 +87,7 @@ final class CalendarAlertRulesTests: XCTestCase {
 
         store.save(settings)
 
-        let loadedRule = try XCTUnwrap(store.load().calendarAlertRules.first)
+        let loadedRule = try XCTUnwrap(store.load().calendars.calendarAlertRules.first)
         XCTAssertEqual(loadedRule.calendarID, "work")
         XCTAssertEqual(loadedRule.scope, .allEvents)
         XCTAssertTrue(loadedRule.overwriteExistingAlerts)

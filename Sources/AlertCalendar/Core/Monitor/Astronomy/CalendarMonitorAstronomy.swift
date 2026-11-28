@@ -76,7 +76,7 @@ extension CalendarMonitor {
             let events = astronomyEvents(for: day, coordinate: coordinate, color: color)
 
             for event in events where event.date >= start && event.date <= end {
-                guard let moment = AstronomyMoment(eventTitle: event.title) else { continue }
+                guard let moment = event.astronomyMoment else { continue }
                 guard settings.includes(moment: moment) else { continue }
                 if let existing = nextMoments[moment], existing.date <= event.date {
                     continue
@@ -128,6 +128,7 @@ extension CalendarMonitor {
             calendarName: L10n.text("Astronomy"),
             calendarColor: color,
             kind: .event,
+            astronomyMoment: moment,
             footballMatch: nil,
             footballMenuBarDisplay: nil
         )

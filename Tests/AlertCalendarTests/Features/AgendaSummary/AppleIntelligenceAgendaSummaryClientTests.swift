@@ -361,12 +361,12 @@ final class AppleIntelligenceAgendaSummaryClientTests: XCTestCase {
             now: now,
             upcomingItems: [
                 makeItem(id: "work", title: "Sprint review", start: now),
-                makeItem(id: "sunrise", title: "Sunrise", start: now, calendarName: "Astronomy"),
+                makeItem(id: "sunrise", title: "Sunrise", start: now, calendarName: "Astronomy", astronomyMoment: .sunrise),
                 makeItem(id: "sunset", title: "Sunset", start: now, calendarName: "Personal"),
             ]
         )
 
-        XCTAssertEqual(request.items.map(\.title), ["Sprint review"])
+        XCTAssertEqual(Set(request.items.map(\.title)), ["Sprint review", "Sunset"])
     }
 
     func testAgendaSummaryItemsMatchVisibleItemsWithoutDuplicates() {
@@ -552,7 +552,8 @@ final class AppleIntelligenceAgendaSummaryClientTests: XCTestCase {
         travelTimeMinutes: Int? = nil,
         locationText: String? = nil,
         locationCoordinate: ResolvedLocationCoordinate? = nil,
-        calendarName: String = "Work"
+        calendarName: String = "Work",
+        astronomyMoment: AstronomyMoment? = nil
     ) -> UpcomingItem {
         UpcomingItem(
             id: id,
@@ -576,6 +577,7 @@ final class AppleIntelligenceAgendaSummaryClientTests: XCTestCase {
             calendarName: calendarName,
             calendarColor: .systemBlue,
             kind: .event,
+            astronomyMoment: astronomyMoment,
             footballMatch: nil,
             footballMenuBarDisplay: nil
         )

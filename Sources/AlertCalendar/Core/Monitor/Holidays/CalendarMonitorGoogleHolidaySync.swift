@@ -70,9 +70,7 @@ extension CalendarMonitor {
             )
         }
 
-        var retained: [(holiday: GoogleHolidayEvent, event: EKEvent)] = []
-        var pendingMutationCount = 0
-
+        var changes: [HolidayChange] = []
         for holiday in desiredHolidays {
             var candidates = existingByHolidayID.removeValue(forKey: holiday.id) ?? []
             let migrationKeys = existingByHolidayID.compactMap { key, existingEvents -> String? in
@@ -88,94 +86,78 @@ extension CalendarMonitor {
                 candidates.append(contentsOf: existingByHolidayID.removeValue(forKey: migrationKey) ?? [])
             }
 
-            let event: EKEvent
-            if let preferred = candidates.first(where: {
-                $0.event.calendar?.calendarIdentifier == targetCalendar.calendarIdentifier
-            }) ?? candidates.first {
-                event = preferred.event
-                if googleHolidayEventNeedsUpdate(event, holiday: holiday, calendar: targetCalendar) {
-                    applyGoogleHoliday(holiday, to: event, calendar: targetCalendar)
-                    try Self.withGoogleHolidayRollback({ try eventStore.save(event, span: .thisEvent, commit: false) }, rollback: { eventStore.reset() })
-                    pendingMutationCount += 1
-                    pendingMutationCount = try await commitGoogleHolidayBatchIfNeeded(
-                        pendingMutationCount
-                    )
-                }
-
-                for duplicate in candidates where allowsDeletion && duplicate.event !== event {
-                    try Self.withGoogleHolidayRollback({ try eventStore.remove(duplicate.event, span: .thisEvent, commit: false) }, rollback: { eventStore.reset() })
-                    pendingMutationCount += 1
-                    pendingMutationCount = try await commitGoogleHolidayBatchIfNeeded(
-                        pendingMutationCount
-                    )
-                }
-            } else {
-                event = EKEvent(eventStore: eventStore)
-                applyGoogleHoliday(holiday, to: event, calendar: targetCalendar)
-                try Self.withGoogleHolidayRollback({ try eventStore.save(event, span: .thisEvent, commit: false) }, rollback: { eventStore.reset() })
-                pendingMutationCount += 1
-                pendingMutationCount = try await commitGoogleHolidayBatchIfNeeded(
-                    pendingMutationCount
-                )
-            }
-            retained.append((holiday, event))
+            let preferred = candidates.first { $0.event.calendar?.calendarIdentifier == targetCalendar.calendarIdentifier }
+                ?? candidates.first
+            let event = preferred?.event ?? EKEvent(eventStore: eventStore)
+            let needsSave = preferred == nil || googleHolidayEventNeedsUpdate(event, holiday: holiday, calendar: targetCalendar)
+            let duplicates = allowsDeletion ? candidates.map(\.event).filter { $0 !== event } : []
+            changes.append(.retain(holiday, event, targetCalendar, needsSave: needsSave,
+                                   duplicates: duplicates, previousIDs: migrationKeys))
         }
-
-        for staleEvents in existingByHolidayID.values where allowsDeletion {
-            for stale in staleEvents {
-                try Self.withGoogleHolidayRollback({ try eventStore.remove(stale.event, span: .thisEvent, commit: false) }, rollback: { eventStore.reset() })
-                pendingMutationCount += 1
-                pendingMutationCount = try await commitGoogleHolidayBatchIfNeeded(
-                    pendingMutationCount
-                )
+        if allowsDeletion {
+            for (id, stale) in existingByHolidayID {
+                changes.append(.remove(id, stale.map(\.event)))
             }
         }
-
-        _ = try await commitGoogleHolidayBatchIfNeeded(pendingMutationCount, force: true)
-
-        var nextRecords = retained.compactMap { holiday, event -> ManagedGoogleHolidayEventRecord? in
-            guard let calendarIdentifier = event.calendar?.calendarIdentifier else { return nil }
-            return ManagedGoogleHolidayEventRecord(
-                holiday: holiday,
-                calendarIdentifier: calendarIdentifier,
-                eventIdentifier: event.eventIdentifier,
-                eventUID: normalizedEventUID(for: event)
-            )
-        }
-        if !allowsDeletion {
-            let retainedIDs = Set(nextRecords.map { $0.holiday.id })
-            nextRecords += managedGoogleHolidayEventRecords.filter { !retainedIDs.contains($0.holiday.id) }
-        }
-        persistManagedGoogleHolidayEventRecords(nextRecords)
+        try await commitHolidayChanges(changes, settings: expectedSettings)
     }
 
-    func removeAllManagedGoogleHolidayEvents(expectedSettings: AppSettings) async {
-        var removedEventIdentities: Set<String> = []
-        var pendingMutationCount = 0
+    private enum HolidayChange {
+        case retain(GoogleHolidayEvent, EKEvent, EKCalendar, needsSave: Bool, duplicates: [EKEvent], previousIDs: [String])
+        case remove(String, [EKEvent])
+    }
 
-        do {
-            let targetCalendars = resolvedGoogleHolidayTargetCalendar().map { [$0] } ?? []
-            let events = await managedGoogleHolidayEvents(
-                records: managedGoogleHolidayEventRecords,
-                including: targetCalendars
-            )
-            try ensureGoogleHolidayRequestIsCurrent(expectedSettings)
-            for event in events {
-                let identity = event.eventIdentifier ?? normalizedEventUID(for: event) ?? UUID().uuidString
-                guard removedEventIdentities.insert(identity).inserted else { continue }
-                try Self.withGoogleHolidayRollback({ try eventStore.remove(event, span: .thisEvent, commit: false) }, rollback: { eventStore.reset() })
-                pendingMutationCount += 1
-                pendingMutationCount = try await commitGoogleHolidayBatchIfNeeded(
-                    pendingMutationCount
-                )
+    private func commitHolidayChanges(_ changes: [HolidayChange], settings: AppSettings) async throws {
+        var records = Dictionary(managedGoogleHolidayEventRecords.map { ($0.holiday.id, $0) },
+                                 uniquingKeysWith: { first, _ in first })
+        for start in stride(from: 0, to: changes.count, by: 100) {
+            try ensureGoogleHolidayRequestIsCurrent(settings)
+            let chunk = changes[start..<min(start + 100, changes.count)]
+            try calendarMutations.perform { batch in
+                for change in chunk {
+                    switch change {
+                    case let .retain(holiday, event, calendar, needsSave, duplicates, _):
+                        if needsSave {
+                            applyGoogleHoliday(holiday, to: event, calendar: calendar)
+                            try batch.save(event)
+                        }
+                        for duplicate in duplicates { try batch.remove(duplicate) }
+                    case let .remove(_, events):
+                        for event in events { try batch.remove(event) }
+                    }
+                }
             }
-            _ = try await commitGoogleHolidayBatchIfNeeded(pendingMutationCount, force: true)
-            persistManagedGoogleHolidayEventRecords([])
-        } catch is CancellationError {
-            return
-        } catch {
-            googleHolidaySyncErrorDescription = L10n.text("Some managed holiday events could not be removed.")
+            for change in chunk {
+                switch change {
+                case let .retain(holiday, event, calendar, _, _, previousIDs):
+                    for id in previousIDs { records.removeValue(forKey: id) }
+                    records[holiday.id] = ManagedGoogleHolidayEventRecord(
+                        holiday: holiday, calendarIdentifier: calendar.calendarIdentifier,
+                        eventIdentifier: event.eventIdentifier, eventUID: normalizedEventUID(for: event)
+                    )
+                case let .remove(id, _):
+                    records.removeValue(forKey: id)
+                }
+            }
+            persistManagedGoogleHolidayEventRecords(Array(records.values))
+            await Task.yield()
         }
+        try ensureGoogleHolidayRequestIsCurrent(settings)
+    }
+
+    func removeAllManagedGoogleHolidayEvents(expectedSettings: AppSettings) async throws {
+        let targetCalendars = resolvedGoogleHolidayTargetCalendar().map { [$0] } ?? []
+        let records = managedGoogleHolidayEventRecords
+        let events = await managedGoogleHolidayEvents(records: records, including: targetCalendars)
+        let calendar = holidayCalendar()
+        var byID: [String: [EKEvent]] = [:]
+        var seen = Set<String>()
+        for event in events where seen.insert(event.calendarItemIdentifier).inserted {
+            if let id = managedGoogleHolidayID(for: event, records: records, calendar: calendar) {
+                byID[id, default: []].append(event)
+            }
+        }
+        try await commitHolidayChanges(byID.map { .remove($0.key, $0.value) }, settings: expectedSettings)
     }
 
     private func managedGoogleHolidayEvents(
@@ -248,19 +230,6 @@ extension CalendarMonitor {
             intervalStart = intervalEnd
         }
         return predicates
-    }
-
-    private func commitGoogleHolidayBatchIfNeeded(
-        _ pendingMutationCount: Int,
-        force: Bool = false
-    ) async throws -> Int {
-        let batchSize = 100
-        guard pendingMutationCount >= batchSize || (force && pendingMutationCount > 0) else {
-            return pendingMutationCount
-        }
-        try Self.withGoogleHolidayRollback({ try eventStore.commit() }, rollback: { eventStore.reset() })
-        await Task.yield()
-        return 0
     }
 
     private func applyGoogleHoliday(

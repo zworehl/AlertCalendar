@@ -1,9 +1,10 @@
+import AlertCalendarDomain
 import AppKit
 import EventKit
 import Foundation
 
 extension CalendarMonitor {
-    nonisolated static let timedEventStartAlertDuration: TimeInterval = 60
+    nonisolated static let timedEventStartAlertDuration = AlertPolicy.startGracePeriod
 
     nonisolated static func shouldShowTimedEventNowState(for item: UpcomingItem, now: Date) -> Bool {
         isActiveTimedEvent(item, now: now)
@@ -122,6 +123,10 @@ extension CalendarMonitor {
                 isBirthday: isBirthdayItem(item)
             )
         }
+        if item.isDateOnlyReminder {
+            let detail = AlertCalendarRelativeTimeFormatter.calendarDayRelativeText(for: item.date, relativeTo: now)
+            return "\(compactTitle) \(detail)"
+        }
         if item.kind == .reminder, item.date <= now {
             return "\(compactTitle) \(L10n.text("\(elapsedCountdown(from: item.date, to: now, simplified: simplified)) ago"))"
         }
@@ -239,7 +244,10 @@ extension CalendarMonitor {
     }
 
     func displayedItemsForMenuBar(now: Date, settings: AppSettings) -> [UpcomingItem] {
-        let queue = unifiedMenuBarQueue(now: now, settings: settings)
+        displayedItemsForMenuBar(in: unifiedMenuBarQueue(now: now, settings: settings), now: now, settings: settings)
+    }
+
+    func displayedItemsForMenuBar(in queue: [UpcomingItem], now: Date, settings: AppSettings) -> [UpcomingItem] {
         guard !queue.isEmpty else {
             menuBarRotationState = MenuBarRotationState()
             return []
@@ -254,7 +262,7 @@ extension CalendarMonitor {
             Self.shouldHoldElapsedPointInTimeMenuBarItem($0, now: now)
         } ?? false
 
-        menuBarRotationState = Self.resolvedMenuBarRotationState(
+        menuBarRotationState = MenuBarRotationState.resolve(
             for: queue.map(\.notificationKey),
             now: now,
             rotationInterval: TimeInterval(max(5, settings.concurrentEventRotationSeconds)),

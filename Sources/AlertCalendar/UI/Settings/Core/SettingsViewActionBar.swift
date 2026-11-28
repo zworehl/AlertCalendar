@@ -65,16 +65,16 @@ extension SettingsView {
                 .accessibilityIdentifier("settings.updateIssues")
             }
 
-            if let calendarAlertRuleStatusDescription {
+            if let calendarAlertRuleStatus {
                 Label(
-                    calendarAlertRuleStatusDescription,
-                    systemImage: "checkmark.circle"
+                    calendarAlertRuleStatus.message,
+                    systemImage: calendarAlertRuleStatus.symbol
                 )
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .truncationMode(.middle)
-                .help(calendarAlertRuleStatusDescription)
+                .help(calendarAlertRuleStatus.message)
             }
         }
     }

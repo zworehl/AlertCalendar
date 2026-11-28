@@ -26,8 +26,10 @@ enum GoogleHolidayICSParser {
         countryID: String,
         calendar: Calendar = Calendar(identifier: .gregorian)
     ) throws -> [GoogleHolidaySourceEvent] {
-        let lines = unfoldedLines(text)
-        guard lines.contains("BEGIN:VCALENDAR"), lines.contains("END:VCALENDAR") else {
+        let lines = unfoldedLines(text).filter { !$0.isEmpty }
+        guard lines.first == "BEGIN:VCALENDAR", lines.last == "END:VCALENDAR",
+              !lines.dropFirst().dropLast().contains(where: { $0 == "BEGIN:VCALENDAR" || $0 == "END:VCALENDAR" })
+        else {
             throw ParserError.unreadableCalendar
         }
 
@@ -43,26 +45,22 @@ enum GoogleHolidayICSParser {
                 properties.removeAll(keepingCapacity: true)
             case "END:VEVENT":
                 guard isInsideEvent else { throw ParserError.unreadableCalendar }
-                if isInsideEvent,
-                   properties["STATUS"]?.uppercased() != "CANCELLED",
-                   let uid = AlertCalendarString.trimmedNonEmpty(properties["UID"]),
-                   let title = AlertCalendarString.trimmedNonEmpty(properties["SUMMARY"]),
-                   let startDate = properties["DTSTART"].flatMap({ parseDate($0, calendar: calendar) }) {
-                    let fallbackEnd = calendar.date(byAdding: .day, value: 1, to: startDate)
-                        ?? startDate.addingTimeInterval(86_400)
-                    let endDate = properties["DTEND"].flatMap({ parseDate($0, calendar: calendar) })
-                        ?? fallbackEnd
-                    if endDate > startDate {
-                        events.append(
-                            GoogleHolidaySourceEvent(
-                                sourceUID: uid,
-                                countryID: countryID.uppercased(),
-                                title: unescaped(title),
-                                startDate: startDate,
-                                endDateExclusive: endDate
-                            )
-                        )
+                if properties["STATUS"]?.uppercased() != "CANCELLED" {
+                    guard let uid = AlertCalendarString.trimmedNonEmpty(properties["UID"]),
+                          let title = AlertCalendarString.trimmedNonEmpty(properties["SUMMARY"]),
+                          let start = properties["DTSTART"].flatMap({ parseDate($0, calendar: calendar) })
+                    else { throw ParserError.unreadableCalendar }
+                    let end: Date?
+                    if let value = properties["DTEND"] {
+                        end = parseDate(value, calendar: calendar)
+                    } else {
+                        end = calendar.date(byAdding: .day, value: 1, to: start)
                     }
+                    guard let end, end > start else { throw ParserError.unreadableCalendar }
+                    events.append(GoogleHolidaySourceEvent(
+                        sourceUID: uid, countryID: countryID.uppercased(), title: unescaped(title),
+                        startDate: start, endDateExclusive: end
+                    ))
                 }
                 isInsideEvent = false
                 properties.removeAll(keepingCapacity: true)
@@ -108,7 +106,9 @@ enum GoogleHolidayICSParser {
             return nil
         }
 
-        return calendar.date(from: DateComponents(year: year, month: month, day: day))
+        let components = DateComponents(year: year, month: month, day: day)
+        guard components.isValidDate(in: calendar) else { return nil }
+        return calendar.date(from: components)
     }
 
     private static func unescaped(_ value: String) -> String {

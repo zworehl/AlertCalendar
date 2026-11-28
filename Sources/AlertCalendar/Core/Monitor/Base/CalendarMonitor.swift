@@ -1,3 +1,4 @@
+import AlertCalendarDomain
 import AppKit
 import Combine
 import EventKit
@@ -13,32 +14,10 @@ final class CalendarMonitor: ObservableObject {
         }
     }
     let menuBarPresentationModel = MenuBarPresentationModel()
-    var combinedMenuBarLabel = "Loading..."
-    var combinedMenuBarColor: NSColor = .systemGray
-    var combinedMenuBarAlertedSegmentIndex: Int?
-    var combinedMenuBarAlertTextOpacity: CGFloat = 0
-    var combinedMenuBarDotColors: [NSColor] = [.systemGray]
-    var combinedMenuBarMarkerStyles: [MenuMarkerStyle] = [.color(.systemGray)]
-    var combinedMenuBarSegments: [String] = ["Loading..."]
-    var combinedMenuBarSegmentBackgroundColors: [NSColor] = [.clear]
-    var combinedMenuBarSegmentBackgroundProgresses: [CGFloat] = [0]
-    var combinedMenuBarSegmentParticipationStatuses: [EventParticipationStatus?] = [nil]
-    var combinedMenuBarSegmentTextureStatuses: [EventParticipationStatus?] = [nil]
-    var combinedMenuBarSegmentAccessorySymbolNames: [[String]] = [[]]
-    var combinedMenuBarFootballDisplay: FootballMenuBarDisplay?
-    var combinedMenuBarFootballTrailingText: String?
-    var combinedMenuBarFootballStatusText: String?
-    var combinedMenuBarFootballStatusColor: NSColor = .systemGreen
-    var combinedMenuBarFootballGoalHighlightSide: FootballScoreSide?
-    var combinedMenuBarFootballGoalHighlightTextOpacity: CGFloat = 0
     @Published var hasEventsAccess = false
     @Published var hasRemindersAccess = false
     @Published var availableEventCalendars: [AvailableCalendar] = []
     @Published var availableReminderCalendars: [AvailableCalendar] = []
-    var eventsMenuBarLabel = L10n.text("No events")
-    var remindersMenuBarLabel = L10n.text("No reminders")
-    var eventsMenuBarColor: NSColor = .systemGray
-    var remindersMenuBarColor: NSColor = .systemGray
     @Published var upcomingItems: [UpcomingItem] = []
     @Published var activeAlertItem: UpcomingItem?
     @Published var calendarAccessDescription = L10n.text("Requesting access...")
@@ -61,7 +40,7 @@ final class CalendarMonitor: ObservableObject {
     @Published private(set) var googleHolidayLastRefreshDate: Date?
     @Published private(set) var lastFootballRefreshDate: Date?
     @Published private(set) var lastAstronomyLocationRefreshDate: Date?
-    @Published var calendarAlertRuleStatusDescription: String?
+    @Published var calendarAlertRuleStatus: CalendarAlertSyncStatus?
     @Published var slackStatusSyncErrorDescription: String?
     @Published var lastSlackStatusSyncDate: Date?
     @Published var slackConnectionStatusMessage: String?
@@ -109,14 +88,17 @@ final class CalendarMonitor: ObservableObject {
     var workspaceResumeObserver: AnyCancellable?
     var terminationObserver: AnyCancellable?
     let refreshCoordinator = CalendarMonitorRefreshCoordinator()
+    let feedRefreshCoordinator = CalendarMonitorRefreshCoordinator()
     var lastCalendarStateRefreshDate: Date?
     var lastPeriodicRefreshDate: Date?
     var lastAgendaSummaryAvailabilityCheckDate: Date?
     var birthdayCalendarIDs: Set<String> = []
     var allDayEventItems: [UpcomingItem] = []
+    var alertCacheExpirations: [String: Date] = [:]
     var alreadyNotified: Set<String> = []
     var silencedAlertKeys: Set<String> = []
-    var skippedItemKeys: Set<String> = []
+    var omissions: CalendarOmissions
+    var skippedItemKeys: Set<String> { omissions.keys }
     var locationRuntimeState = CalendarMonitorLocationRuntimeState()
     var footballState = CalendarMonitorFootballState()
     var gameSalesState = CalendarMonitorGameSalesState()
@@ -125,7 +107,6 @@ final class CalendarMonitor: ObservableObject {
     var pinnedFootballMenuBarRotationState = MenuBarRotationState()
     var slackRuntimeState = CalendarMonitorSlackRuntimeState()
     var calendarAlertFullSyncTask: Task<Void, Never>?
-    var calendarAlertFullSyncToken: UUID?
     var calendarAlertFullSyncFingerprintInProgress: String?
     var agendaSummaryTask: Task<Void, Never>?
     var agendaSummaryRetryTask: Task<Void, Never>?
@@ -169,6 +150,7 @@ final class CalendarMonitor: ObservableObject {
         )
         self.startsBackgroundServices = startServices
         self.defaults = defaults
+        self.omissions = CalendarOmissions(defaults: defaults)
         self.footballClient = footballClient
         self.footballImageStore = footballImageStore
         self.gameSalesClient = gameSalesClient
@@ -204,7 +186,6 @@ final class CalendarMonitor: ObservableObject {
         self.googleHolidayLastRefreshDate = defaults.object(
             forKey: DefaultsKeys.googleHolidayLastRefreshDate
         ) as? Date
-        skippedItemKeys = Set(defaults.stringArray(forKey: DefaultsKeys.skippedItemKeys) ?? [])
         if startServices {
             startObservers()
             startHeartbeat()
@@ -238,8 +219,9 @@ final class CalendarMonitor: ObservableObject {
     func silenceCurrentAlert() {
         guard let activeAlertItem else { return }
         silencedAlertKeys.insert(activeAlertItem.notificationKey)
-        self.activeAlertItem = nil
-        updateMenuBarState(now: fixedSecondNow(), settings: snapshotSettings())
+        let now = fixedSecondNow()
+        evaluateAlert(now: now, settings: currentSettings)
+        updateMenuBarState(now: now, settings: currentSettings)
     }
 
     func subtitle(for item: UpcomingItem) -> String {
@@ -355,22 +337,43 @@ final class CalendarMonitor: ObservableObject {
     }
 
     @discardableResult
-    func enqueueRefresh(reason: CalendarMonitorRefreshReason = .manual) -> Int {
-        refreshCoordinator.enqueue(
+    func enqueueRefresh(reason: CalendarMonitorRefreshReason = .manual) -> (local: Int, feed: Int?) {
+        guard !footballState.isShuttingDown else { return (0, nil) }
+        let local = refreshCoordinator.enqueue(
             reason: reason,
             now: { [weak self] in self?.fixedSecondNow() ?? AlertCalendarClock.nowRoundedToSecond() },
-            publishDiagnostics: { [weak self] diagnostics in
-                self?.refreshDiagnostics = diagnostics
-            },
+            publishDiagnostics: { [weak self] _ in self?.publishRefreshDiagnostics() },
             refreshReasons: { [weak self] reasons in
                 await self?.refreshUpcomingItemsImpl(reasons: reasons)
                     ?? CalendarMonitorRefreshExecutionReport()
             }
         )
+        let needsFeeds = reason.triggersManagedFootballSync || reason.triggersFootballAutoAddSync
+            || reason.evaluatesGameSales || reason.evaluatesGoogleHolidays
+        guard needsFeeds else { return (local, nil) }
+        let feed = feedRefreshCoordinator.enqueue(
+            reason: reason, now: { [clock] in clock.nowRoundedToSecond() },
+            publishDiagnostics: { [weak self] _ in self?.publishRefreshDiagnostics() },
+            refreshReasons: { [weak self] reasons in
+                await self?.refreshExternalFeeds(reasons: reasons) ?? CalendarMonitorRefreshExecutionReport()
+            }
+        )
+        return (local, feed)
+    }
+
+    private func publishRefreshDiagnostics() {
+        let local = refreshCoordinator.diagnostics
+        let feeds = feedRefreshCoordinator.diagnostics
+        let latest = (feeds.lastStartedAt ?? .distantPast) > (local.lastStartedAt ?? .distantPast) ? feeds : local
+        var combined = local.isInProgress ? local : feeds.isInProgress ? feeds : latest
+        combined.pendingReasons = local.pendingReasons.union(feeds.pendingReasons)
+        combined.phaseDurations = local.phaseDurations.merging(feeds.phaseDurations) { _, feed in feed }
+        setIfChanged(\.refreshDiagnostics, to: combined)
     }
 
     func enqueueRefreshAndWait(reason: CalendarMonitorRefreshReason = .manual) async {
         let requestID = enqueueRefresh(reason: reason)
-        await refreshCoordinator.waitForRequest(requestID)
+        await refreshCoordinator.waitForRequest(requestID.local)
+        if let feed = requestID.feed { await feedRefreshCoordinator.waitForRequest(feed) }
     }
 }

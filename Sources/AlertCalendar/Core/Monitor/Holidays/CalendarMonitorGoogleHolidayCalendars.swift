@@ -32,10 +32,4 @@ extension CalendarMonitor {
         guard !selectedID.isEmpty else { return nil }
         return googleHolidayTargetCalendars().first { $0.calendarIdentifier == selectedID }
     }
-
-    func ensureGoogleHolidayTargetCalendarIsSelected(_ calendarIdentifier: String) {
-        var selectedIDs = selectedCalendarIDs(for: .event)
-        guard selectedIDs.insert(calendarIdentifier).inserted else { return }
-        defaults.set(Array(selectedIDs).sorted(), forKey: DefaultsKeys.selectedEventCalendarIDs)
-    }
 }

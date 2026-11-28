@@ -1,3 +1,4 @@
+import AlertCalendarDomain
 import AppKit
 import Foundation
 import XCTest
@@ -102,13 +103,13 @@ final class MenuBarRotationStateTests: AlertCalendarModelTestCase {
     }
 
     func testResolvedMenuBarRotationStateKeepsCurrentSelectionWithinSameSlot() {
-        let previousState = CalendarMonitor.MenuBarRotationState(
+        let previousState = MenuBarRotationState(
             slot: 42,
             selectedKey: "match-b",
             selectedIndex: 1
         )
 
-        let resolvedState = CalendarMonitor.resolvedMenuBarRotationState(
+        let resolvedState = MenuBarRotationState.resolve(
             for: ["match-a", "match-b", "match-c"],
             slot: 42,
             previousState: previousState
@@ -119,13 +120,13 @@ final class MenuBarRotationStateTests: AlertCalendarModelTestCase {
         XCTAssertEqual(resolvedState.selectedIndex, 1)
     }
     func testResolvedMenuBarRotationStateAdvancesWhenSlotChanges() {
-        let previousState = CalendarMonitor.MenuBarRotationState(
+        let previousState = MenuBarRotationState(
             slot: 42,
             selectedKey: "match-b",
             selectedIndex: 1
         )
 
-        let resolvedState = CalendarMonitor.resolvedMenuBarRotationState(
+        let resolvedState = MenuBarRotationState.resolve(
             for: ["match-a", "match-b", "match-c"],
             slot: 43,
             previousState: previousState
@@ -137,14 +138,14 @@ final class MenuBarRotationStateTests: AlertCalendarModelTestCase {
     }
     func testTimedMenuBarRotationStateKeepsSelectionUntilIntervalExpires() {
         let start = Date(timeIntervalSince1970: 1_800_000_000)
-        let previousState = CalendarMonitor.MenuBarRotationState(
+        let previousState = MenuBarRotationState(
             slot: 7,
             selectedKey: "match-b",
             selectedIndex: 1,
             startedAt: start
         )
 
-        let resolvedState = CalendarMonitor.resolvedMenuBarRotationState(
+        let resolvedState = MenuBarRotationState.resolve(
             for: ["match-a", "match-b", "match-c"],
             now: start.addingTimeInterval(9),
             rotationInterval: 10,
@@ -159,7 +160,7 @@ final class MenuBarRotationStateTests: AlertCalendarModelTestCase {
     }
     func testTimedMenuBarRotationStateAdvancesAfterFullInterval() {
         let start = Date(timeIntervalSince1970: 1_800_000_000)
-        let previousState = CalendarMonitor.MenuBarRotationState(
+        let previousState = MenuBarRotationState(
             slot: 7,
             selectedKey: "match-b",
             selectedIndex: 1,
@@ -167,7 +168,7 @@ final class MenuBarRotationStateTests: AlertCalendarModelTestCase {
         )
 
         let advanceDate = start.addingTimeInterval(10)
-        let resolvedState = CalendarMonitor.resolvedMenuBarRotationState(
+        let resolvedState = MenuBarRotationState.resolve(
             for: ["match-a", "match-b", "match-c"],
             now: advanceDate,
             rotationInterval: 10,
@@ -182,14 +183,14 @@ final class MenuBarRotationStateTests: AlertCalendarModelTestCase {
     }
     func testTimedMenuBarRotationStateKeepsReplacementInsideUnifiedQueueWhenItemDisappearsMidInterval() {
         let start = Date(timeIntervalSince1970: 1_800_000_000)
-        let previousState = CalendarMonitor.MenuBarRotationState(
+        let previousState = MenuBarRotationState(
             slot: 7,
             selectedKey: "match-b",
             selectedIndex: 1,
             startedAt: start
         )
 
-        let resolvedState = CalendarMonitor.resolvedMenuBarRotationState(
+        let resolvedState = MenuBarRotationState.resolve(
             for: ["match-a", "match-c", "match-d"],
             now: start.addingTimeInterval(5),
             rotationInterval: 10,
@@ -257,21 +258,21 @@ final class MenuBarRotationStateTests: AlertCalendarModelTestCase {
         )
 
         XCTAssertTrue(
-            CalendarMonitor.shouldIncludeTimedItemInMenuBarRotation(
+            CalendarMonitor.shouldIncludeUpcomingItemInMenuBarRotation(
                 activeEvent,
                 now: start,
                 futureWindowSeconds: 60 * 60
             )
         )
         XCTAssertTrue(
-            CalendarMonitor.shouldIncludeTimedItemInMenuBarRotation(
+            CalendarMonitor.shouldIncludeUpcomingItemInMenuBarRotation(
                 nearFutureEvent,
                 now: start,
                 futureWindowSeconds: 60 * 60
             )
         )
         XCTAssertFalse(
-            CalendarMonitor.shouldIncludeTimedItemInMenuBarRotation(
+            CalendarMonitor.shouldIncludeUpcomingItemInMenuBarRotation(
                 farFutureEvent,
                 now: start,
                 futureWindowSeconds: 60 * 60
@@ -316,14 +317,14 @@ final class MenuBarRotationStateTests: AlertCalendarModelTestCase {
         )
 
         XCTAssertTrue(
-            CalendarMonitor.shouldIncludeTimedItemInMenuBarRotation(
+            CalendarMonitor.shouldIncludeUpcomingItemInMenuBarRotation(
                 event,
                 now: now,
                 futureWindowSeconds: 60 * 60
             )
         )
         XCTAssertFalse(
-            CalendarMonitor.shouldIncludeTimedItemInMenuBarRotation(
+            CalendarMonitor.shouldIncludeUpcomingItemInMenuBarRotation(
                 virtualMeeting,
                 now: now,
                 futureWindowSeconds: 60 * 60
@@ -335,13 +336,13 @@ final class MenuBarRotationStateTests: AlertCalendarModelTestCase {
         )
     }
     func testPreservedMenuBarSelectionKeyKeepsCurrentSelectionWhenPreferredPoolChangesWithinSameSlot() {
-        let previousState = CalendarMonitor.MenuBarRotationState(
+        let previousState = MenuBarRotationState(
             slot: 42,
             selectedKey: "sunset",
             selectedIndex: 1
         )
 
-        let preservedKey = CalendarMonitor.preservedMenuBarSelectionKeyIfNeeded(
+        let preservedKey = MenuBarRotationState.preservedKey(
             slot: 42,
             previousState: previousState,
             queueKeys: ["event-a", "sunset", "event-b"],
@@ -352,13 +353,13 @@ final class MenuBarRotationStateTests: AlertCalendarModelTestCase {
         XCTAssertEqual(preservedKey, "sunset")
     }
     func testPreservedMenuBarSelectionKeyKeepsElapsedPointEventForRestOfSlot() {
-        let previousState = CalendarMonitor.MenuBarRotationState(
+        let previousState = MenuBarRotationState(
             slot: 42,
             selectedKey: "sunset",
             selectedIndex: 1
         )
 
-        let preservedKey = CalendarMonitor.preservedMenuBarSelectionKeyIfNeeded(
+        let preservedKey = MenuBarRotationState.preservedKey(
             slot: 42,
             previousState: previousState,
             queueKeys: ["event-a", "event-b"],
@@ -369,13 +370,13 @@ final class MenuBarRotationStateTests: AlertCalendarModelTestCase {
         XCTAssertEqual(preservedKey, "sunset")
     }
     func testPreservedMenuBarSelectionKeyDoesNotKeepSelectionAfterSlotChanges() {
-        let previousState = CalendarMonitor.MenuBarRotationState(
+        let previousState = MenuBarRotationState(
             slot: 42,
             selectedKey: "sunset",
             selectedIndex: 1
         )
 
-        let preservedKey = CalendarMonitor.preservedMenuBarSelectionKeyIfNeeded(
+        let preservedKey = MenuBarRotationState.preservedKey(
             slot: 43,
             previousState: previousState,
             queueKeys: ["event-a", "event-b"],
